@@ -51,9 +51,10 @@ Import the repository and set the **Root Directory** to `frontend`.
 
 | Variable | Value |
 | --- | --- |
-| `NEXT_PUBLIC_API_URL` | `https://YOUR-BACKEND.onrender.com/api` |
+| `API_UPSTREAM_URL` | `https://YOUR-BACKEND.onrender.com/api` (server-only) |
+| `NEXT_PUBLIC_API_URL` | `/api` (default; browser calls the same-origin proxy) |
 
-No backend secrets belong in Vercel. The browser only knows the public API URL.
+Next.js rewrites `/api/:path*` to `API_UPSTREAM_URL/:path*`, so the browser never needs to know the backend host and CORS is not involved in normal app traffic. No backend secrets belong in Vercel.
 
 ## 4. Admin bootstrap
 

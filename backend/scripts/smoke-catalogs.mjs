@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
+import { smokeHeaders } from "./smoke-headers.mjs";
 
 const prisma = new PrismaClient();
 const base = "http://localhost:4000/api";
@@ -7,7 +8,7 @@ const base = "http://localhost:4000/api";
 async function request(method, path, body) {
   const response = await fetch(`${base}${path}`, {
     method,
-    headers: body ? { "Content-Type": "application/json" } : undefined,
+    headers: smokeHeaders(body ? { "Content-Type": "application/json" } : {}),
     body: body ? JSON.stringify(body) : undefined,
   });
   const payload = await response.json().catch(() => null);

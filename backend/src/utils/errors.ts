@@ -17,3 +17,6 @@ export const conflict = (message: string, details?: unknown) =>
 
 export const badRequest = (message: string, details?: unknown) =>
   new AppError(400, "BAD_REQUEST", message, details);
+
+export const unauthorized = (message = "Autentikasi diperlukan.") =>
+  new AppError(401, "UNAUTHORIZED", message);

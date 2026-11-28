@@ -138,6 +138,23 @@ Frontend `/reports` has an **Export Excel** button that downloads the blob with 
 
 Verification: backend `typecheck`/`build`, `npm run smoke:export` (downloads the workbook, reads it back with ExcelJS, checks all five sheets, totals `150000.50`/`20000.00`/`130000.50`, zero-month bucket, signed transaction total, and 400 on invalid range), frontend `build`, and runtime export response 200 with the XLSX content type. Test data was removed.
 
+## Phase 8 status (completed)
+
+Single-admin authentication is enforced at the API layer. `POST /api/auth/login` verifies bcrypt, creates a 32-byte random token, stores its HMAC-SHA-256 hash in `Session` with `SESSION_TTL_HOURS` expiry, and sends an `httpOnly` cookie (`secure` in production, `SameSite` from `COOKIE_SAME_SITE`). `POST /api/auth/logout` deletes the session; `GET /api/auth/me` returns only `{ id, email }`. All project, catalog, transaction, and report/export endpoints now use `requireAuth`; health and auth endpoints stay public. Failed credentials and invalid sessions both return a generic 401, and login is rate-limited by `LOGIN_RATE_LIMIT_MAX`. Every `/api` response carries `Cache-Control: no-store`.
+
+Bootstrap the only admin from the CLI (never from a public endpoint and never committed):
+
+```bash
+cd backend
+npm run admin:create -- --email=admin@example.com --password='your-long-password'
+```
+
+Older protected smoke scripts accept an optional `SMOKE_COOKIE` (the raw `Cookie` header from a login response), so they can run against the hardened API without disabling auth.
+
+The frontend has a pink `/login` form (React Hook Form + Zod), an `AuthProvider` that checks `/auth/me` on mount and redirects unauthenticated users, a 401 handler that invalidates the session, and a real admin email + logout button in the topbar. The login route renders without the app shell.
+
+Verification: backend `typecheck`/`build`, `npm run smoke:auth` (public health 200; protected endpoints 401 without cookie; wrong password 401 with no email disclosure; login sets HttpOnly/SameSite cookie; `me`, projects, and reports 200 with cookie; logout invalidates the session; login rate limit returns 429), frontend `build`, and runtime `/login` → 200. Temporary admin and sessions were deleted (verified 0 rows). No schema or migration changes.
+
 ## Roadmap
 
 1. ✅ Project initialization, database, schema, migration, verified constraints
@@ -147,11 +164,11 @@ Verification: backend `typecheck`/`build`, `npm run smoke:export` (downloads the
 5. ✅ Decimal-safe financial aggregation and report filters
 6. ✅ Dashboard with real data and Recharts
 7. ✅ Reports and filtered Excel export
-8. Single-admin authentication and API hardening
+8. ✅ Single-admin authentication and API hardening
 9. Tests and deployment (frontend Vercel, backend Render, managed MySQL-compatible DB)
 
 ## Known items to resolve before production
 
-- `npm audit` reports advisories in Prisma 6 CLI dependencies and ExcelJS/uuid that require major upgrades (Prisma 7 / ExcelJS 3). Address deliberately in Phase 8/9 with compatibility testing rather than forcing a breaking change now.
+- `npm audit` reports advisories in Prisma 6 CLI dependencies and ExcelJS/uuid that require major upgrades (Prisma 7 / ExcelJS 3). Address deliberately in Phase 9 with compatibility testing rather than forcing a breaking change now.
 - Attachments use local storage in development only. Production upload requires object storage; otherwise `ALLOW_ATTACHMENTS=false` and the feature is documented as unavailable.
 - TiDB Cloud Starter's current free-tier quotas, TLS requirements and MySQL compatibility (FKs, indexes, enums, DECIMAL, composite FKs) must be verified before deployment. PostgreSQL/Neon are explicitly out of scope.

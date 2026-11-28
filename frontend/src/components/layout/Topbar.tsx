@@ -2,14 +2,16 @@
 
 import { format } from "date-fns";
 import { id as idLocale } from "date-fns/locale";
-import { Bell, ChevronRight, Menu, Plus } from "lucide-react";
+import { Bell, ChevronRight, LogOut, Menu, Plus } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useAuth } from "@/components/auth/AuthProvider";
 import { routeTitles } from "@/constants/navigation";
 
 export function Topbar({ onOpenMobile }: { onOpenMobile: () => void }) {
   const pathname = usePathname();
+  const { admin, logout } = useAuth();
   const [today, setToday] = useState("");
 
   useEffect(() => {
@@ -82,12 +84,23 @@ export function Topbar({ onOpenMobile }: { onOpenMobile: () => void }) {
 
         <div className="flex items-center gap-2 border-l border-border-pink pl-3">
           <div className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-soft-pink to-blush text-xs font-bold text-primary-deep">
-            AD
+            {(admin?.email ?? "AD").slice(0, 2).toUpperCase()}
           </div>
           <div className="hidden leading-tight md:block">
-            <p className="text-xs font-semibold text-ink">Administrator</p>
+            <p className="max-w-[170px] truncate text-xs font-semibold text-ink">
+              {admin?.email ?? "Administrator"}
+            </p>
             <p className="text-[10px] text-muted">Admin</p>
           </div>
+          <button
+            type="button"
+            onClick={() => void logout()}
+            aria-label="Keluar"
+            title="Keluar"
+            className="rounded-xl p-2 text-muted transition hover:bg-blush hover:text-expense"
+          >
+            <LogOut className="h-4 w-4" />
+          </button>
         </div>
       </div>
     </header>

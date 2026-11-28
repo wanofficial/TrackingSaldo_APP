@@ -13,11 +13,13 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:studio": "prisma studio",
     "db:verify": "node -r dotenv/config scripts/verify-db.mjs",
+    "admin:create": "node scripts/create-admin.mjs",
     "smoke:projects": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\smoke-projects.ps1",
     "smoke:catalogs": "node scripts/smoke-catalogs.mjs",
     "smoke:transactions": "node scripts/smoke-transactions.mjs",
     "smoke:reports": "node scripts/smoke-reports.mjs",
-    "smoke:export": "node scripts/smoke-export.mjs"
+    "smoke:export": "node scripts/smoke-export.mjs",
+    "smoke:auth": "node scripts/smoke-auth.mjs"
   },
   "keywords": [],
   "author": "",

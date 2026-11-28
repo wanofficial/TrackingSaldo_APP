@@ -2,6 +2,17 @@ import type { ApiEnvelope } from "@/types/api";
 
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
 
+let unauthorizedHandler: (() => void) | null = null;
+
+/** Registered by AuthProvider; auth endpoints themselves are excluded. */
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
+function checkUnauthorized(path: string, status: number): void {
+  if (status === 401 && !path.startsWith("/auth/")) unauthorizedHandler?.();
+}
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -35,6 +46,7 @@ export async function apiFetch<T>(
 
   const payload = (await response.json().catch(() => null)) as ApiEnvelope<T> | null;
   if (!response.ok || !payload?.success) {
+    checkUnauthorized(path, response.status);
     throw new ApiError(
       payload?.error?.message ?? "Terjadi kesalahan. Silakan coba lagi.",
       response.status,
@@ -58,6 +70,7 @@ export async function apiFetchBlob(
   }
 
   if (!response.ok) {
+    checkUnauthorized(path, response.status);
     const payload = (await response.json().catch(() => null)) as ApiEnvelope<unknown> | null;
     throw new ApiError(
       payload?.error?.message ?? "Gagal mengunduh berkas.",

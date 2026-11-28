@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { Plus_Jakarta_Sans } from "next/font/google";
 import { Suspense } from "react";
-import { AppShell } from "@/components/layout/AppShell";
+import { AppGate } from "@/components/auth/AppGate";
+import { AuthProvider } from "@/components/auth/AuthProvider";
 import { Providers } from "./providers";
 import "./globals.css";
 
@@ -25,7 +26,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="min-h-full antialiased">
         <Suspense fallback={<div className="min-h-screen bg-app-bg" />}>
           <Providers>
-            <AppShell>{children}</AppShell>
+            <AuthProvider>
+              <AppGate>{children}</AppGate>
+            </AuthProvider>
           </Providers>
         </Suspense>
       </body>

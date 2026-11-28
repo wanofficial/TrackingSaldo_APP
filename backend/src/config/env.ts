@@ -15,6 +15,7 @@ const envSchema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((value) => value === "true"),
+  COOKIE_SAME_SITE: z.enum(["lax", "strict", "none"]).default("lax"),
   APP_TIMEZONE: z.string().default("Asia/Jakarta"),
   NODE_ENV: z.string().default("development"),
 });

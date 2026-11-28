@@ -1,6 +1,7 @@
 import "dotenv/config";
 import ExcelJS from "exceljs";
 import { PrismaClient } from "@prisma/client";
+import { smokeHeaders } from "./smoke-headers.mjs";
 
 const prisma = new PrismaClient();
 const base = "http://localhost:4000/api";
@@ -8,7 +9,7 @@ const base = "http://localhost:4000/api";
 async function jsonRequest(method, path, body) {
   const response = await fetch(`${base}${path}`, {
     method,
-    headers: body ? { "Content-Type": "application/json" } : undefined,
+    headers: smokeHeaders(body ? { "Content-Type": "application/json" } : {}),
     body: body ? JSON.stringify(body) : undefined,
   });
   const payload = await response.json().catch(() => null);
@@ -70,7 +71,9 @@ try {
     created.transactions.push(response.payload.data.id);
   }
 
-  const response = await fetch(`${base}/reports/export?projectId=${projectId}`);
+  const response = await fetch(`${base}/reports/export?projectId=${projectId}`, {
+    headers: smokeHeaders(),
+  });
   console.log(`GET /reports/export -> ${response.status}`);
   expect(response.status, 200, "export status");
   expect(

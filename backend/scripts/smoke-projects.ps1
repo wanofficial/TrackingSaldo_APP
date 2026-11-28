@@ -9,6 +9,9 @@ function Invoke-Api {
       $params.ContentType = 'application/json'
       $params.Body = ($Body | ConvertTo-Json -Compress)
     }
+    if ($env:SMOKE_COOKIE) {
+      $params.Headers = @{ Cookie = $env:SMOKE_COOKIE }
+    }
     $response = Invoke-WebRequest @params
     Write-Host "$Method $Path -> $([int]$response.StatusCode)"
     return ($response.Content | ConvertFrom-Json)

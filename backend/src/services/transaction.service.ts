@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../config/prisma";
 import { uploadDirectory } from "../middlewares/upload";
 import { badRequest, conflict, notFound } from "../utils/errors";
+import { buildTransactionWhere } from "../utils/transaction-filter";
 import type {
   ListTransactionsResult,
   TransactionTotals,
@@ -44,27 +45,6 @@ function serialize(transaction: TransactionWithRelations): TransactionWithNames 
     projectName: transaction.project.name,
     catalogName: transaction.catalog.name,
   };
-}
-
-function buildWhere(filters: ListTransactionsQuery): Prisma.TransactionWhereInput {
-  const where: Prisma.TransactionWhereInput = {};
-  if (filters.projectId) where.projectId = filters.projectId;
-  if (filters.catalogId) where.catalogId = filters.catalogId;
-  if (filters.type) where.type = filters.type;
-  if (filters.from || filters.to) {
-    where.transactionDate = {
-      ...(filters.from ? { gte: new Date(`${filters.from}T00:00:00Z`) } : {}),
-      ...(filters.to ? { lte: new Date(`${filters.to}T23:59:59.999Z`) } : {}),
-    };
-  }
-  if (filters.search) {
-    where.OR = [
-      { description: { contains: filters.search } },
-      { catalog: { name: { contains: filters.search } } },
-      { project: { name: { contains: filters.search } } },
-    ];
-  }
-  return where;
 }
 
 function totalsFrom(groups: Array<{ type: "INCOME" | "EXPENSE"; _sum: { amount: Prisma.Decimal | null } }>): TransactionTotals {
@@ -115,7 +95,7 @@ async function removeAttachmentFile(storedPath: string | null) {
 
 export const transactionService = {
   async listTransactions(filters: ListTransactionsQuery): Promise<ListTransactionsResult> {
-    const where = buildWhere(filters);
+    const where = buildTransactionWhere(filters);
     const [items, total, groups] = await Promise.all([
       prisma.transaction.findMany({
         where,

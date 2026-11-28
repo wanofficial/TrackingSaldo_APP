@@ -15,7 +15,8 @@
     "db:verify": "node -r dotenv/config scripts/verify-db.mjs",
     "smoke:projects": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\smoke-projects.ps1",
     "smoke:catalogs": "node scripts/smoke-catalogs.mjs",
-    "smoke:transactions": "node scripts/smoke-transactions.mjs"
+    "smoke:transactions": "node scripts/smoke-transactions.mjs",
+    "smoke:reports": "node scripts/smoke-reports.mjs"
   },
   "keywords": [],
   "author": "",

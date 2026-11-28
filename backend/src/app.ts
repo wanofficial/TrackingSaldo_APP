@@ -5,6 +5,7 @@ import helmet from "helmet";
 import { allowedOrigins } from "./config/env";
 import { errorHandler, notFoundHandler } from "./middlewares/error-handler";
 import { catalogRoutes } from "./routes/catalog.routes";
+import { reportRoutes } from "./routes/report.routes";
 import { projectRoutes } from "./routes/project.routes";
 import { transactionRoutes } from "./routes/transaction.routes";
 
@@ -31,6 +32,7 @@ export function createApp() {
   app.use("/api/projects", projectRoutes);
   app.use("/api/projects/:projectId/catalogs", catalogRoutes);
   app.use("/api/transactions", transactionRoutes);
+  app.use("/api/reports", reportRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

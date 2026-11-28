@@ -1,0 +1,372 @@
+"use client";
+
+import { format, parseISO } from "date-fns";
+import { id as idLocale } from "date-fns/locale";
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  CircleDollarSign,
+  ReceiptText,
+  RotateCcw,
+} from "lucide-react";
+import Link from "next/link";
+import { useMemo, useState } from "react";
+import type { ReactNode } from "react";
+import { flowTypeLabels, flowTypeStyles } from "@/constants/transaction";
+import { useProjects } from "@/hooks/useProjects";
+import {
+  useCatalogReport,
+  useMonthlyReport,
+  useProjectReport,
+  useReportSummary,
+} from "@/hooks/useReports";
+import { formatDecimal } from "@/lib/format";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { EmptyState, ErrorState, TableSkeleton } from "@/components/ui/feedback";
+import { Input, Select } from "@/components/ui/form";
+import { PageHeader } from "@/components/ui/page-header";
+import { StatCard } from "@/components/ui/stat-card";
+import type { FlowType } from "@/types/catalog";
+import type { ReportFilters } from "@/types/report";
+
+function rupiah(value: string): string {
+  return `Rp ${formatDecimal(value)}`;
+}
+
+function monthLabel(value: string): string {
+  try {
+    return format(parseISO(`${value}-01`), "MMM yyyy", { locale: idLocale });
+  } catch {
+    return value;
+  }
+}
+
+function ReportPanel({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description: string;
+  children: ReactNode;
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+        <CardDescription>{description}</CardDescription>
+      </CardHeader>
+      <CardContent>{children}</CardContent>
+    </Card>
+  );
+}
+
+export function ReportsView() {
+  const [projectId, setProjectId] = useState("");
+  const [type, setType] = useState<FlowType | "">("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+
+  const invalidRange = Boolean(from && to && to < from);
+  const filters = useMemo<ReportFilters>(
+    () => ({
+      projectId: projectId || undefined,
+      type: type || undefined,
+      from: from || undefined,
+      to: to || undefined,
+    }),
+    [projectId, type, from, to],
+  );
+
+  const projectsQuery = useProjects({ limit: 100 });
+  const summary = useReportSummary(filters, !invalidRange);
+  const monthly = useMonthlyReport(filters, !invalidRange);
+  const catalog = useCatalogReport(filters, !invalidRange);
+  const project = useProjectReport(filters, !invalidRange);
+
+  const resetFilters = () => {
+    setProjectId("");
+    setType("");
+    setFrom("");
+    setTo("");
+  };
+
+  const refetchAll = () => {
+    void summary.refetch();
+    void monthly.refetch();
+    void catalog.refetch();
+    void project.refetch();
+  };
+
+  const failed = [summary, monthly, catalog, project].find((query) => query.isError);
+  const projects = projectsQuery.data?.items ?? [];
+  const totals = summary.data;
+  const months = monthly.data ?? [];
+  const catalogs = catalog.data ?? [];
+  const projectsReport = project.data ?? [];
+
+  return (
+    <>
+      <PageHeader
+        eyebrow="Financial Management"
+        title="Financial Reports"
+        description="Ringkasan pemasukan, pengeluaran, dan saldo dihitung ulang dari transaksi. Data proyek arsip tetap termasuk laporan historis."
+        actions={
+          <Link href="/transactions">
+            <Button variant="outline" size="sm">
+              Lihat Transaksi
+            </Button>
+          </Link>
+        }
+      />
+
+      <Card className="mb-5 p-4">
+        <div className="grid gap-3 md:grid-cols-[minmax(180px,1fr)_160px_170px_170px_auto] md:items-end">
+          <Select
+            value={projectId}
+            onChange={(event) => setProjectId(event.target.value)}
+            aria-label="Filter proyek"
+          >
+            <option value="">Semua proyek</option>
+            {projects.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </Select>
+          <Select
+            value={type}
+            onChange={(event) => setType(event.target.value as FlowType | "")}
+            aria-label="Filter jenis"
+          >
+            <option value="">Semua jenis</option>
+            <option value="INCOME">Pemasukan</option>
+            <option value="EXPENSE">Pengeluaran</option>
+          </Select>
+          <Input
+            type="date"
+            value={from}
+            max={to || undefined}
+            onChange={(event) => setFrom(event.target.value)}
+            aria-label="Tanggal mulai"
+          />
+          <Input
+            type="date"
+            value={to}
+            min={from || undefined}
+            onChange={(event) => setTo(event.target.value)}
+            aria-label="Tanggal akhir"
+          />
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={resetFilters}
+            className="justify-self-start md:mb-0.5"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Reset
+          </Button>
+        </div>
+      </Card>
+
+      {invalidRange && (
+        <Card className="mb-5 border-warning/40 bg-[#fffaf0] p-4 text-sm text-mauve">
+          Tanggal akhir tidak boleh sebelum tanggal mulai. Perbaiki rentang untuk melihat laporan.
+        </Card>
+      )}
+
+      {!invalidRange && (
+        <>
+          <div className="mb-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <StatCard
+              label="Total Pemasukan"
+              value={rupiah(totals?.totalIncome ?? "0")}
+              icon={ArrowUpRight}
+              tone="income"
+              hint="Sesuai filter aktif"
+            />
+            <StatCard
+              label="Total Pengeluaran"
+              value={rupiah(totals?.totalExpense ?? "0")}
+              icon={ArrowDownRight}
+              tone="expense"
+              hint="Sesuai filter aktif"
+            />
+            <StatCard
+              label="Saldo"
+              value={rupiah(totals?.balance ?? "0")}
+              icon={CircleDollarSign}
+              tone="balance"
+              hint="Pemasukan dikurangi pengeluaran"
+            />
+            <StatCard
+              label="Jumlah Transaksi"
+              value={(totals?.transactionCount ?? 0).toLocaleString("id-ID")}
+              icon={ReceiptText}
+              tone="muted"
+              hint="Seluruh hasil filter"
+            />
+          </div>
+
+          {failed && (
+            <div className="mb-5">
+              <ErrorState message={failed.error.message} onRetry={refetchAll} />
+            </div>
+          )}
+
+          <div className="space-y-5">
+            <ReportPanel
+              title="Ringkasan Bulanan"
+              description="Bulan tanpa transaksi tetap ditampilkan agar periode mudah dibaca."
+            >
+              {monthly.isPending ? (
+                <TableSkeleton rows={5} />
+              ) : months.length === 0 ? (
+                <EmptyState
+                  title="Belum ada data bulanan"
+                  description="Tambahkan transaksi atau ubah filter untuk melihat ringkasan per bulan."
+                />
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[640px] text-sm">
+                    <thead>
+                      <tr className="border-b border-border-pink bg-light-pink/70 text-left text-[11px] font-bold uppercase tracking-wide text-muted">
+                        <th className="px-4 py-3">Bulan</th>
+                        <th className="px-4 py-3 text-right">Pemasukan</th>
+                        <th className="px-4 py-3 text-right">Pengeluaran</th>
+                        <th className="px-4 py-3 text-right">Saldo</th>
+                        <th className="px-4 py-3 text-right">Transaksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border-pink">
+                      {months.map((point) => (
+                        <tr key={point.month} className="transition hover:bg-blush/40">
+                          <td className="whitespace-nowrap px-4 py-3 font-semibold capitalize text-ink">
+                            {monthLabel(point.month)}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-income">
+                            {rupiah(point.totalIncome)}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-expense">
+                            {rupiah(point.totalExpense)}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-ink">
+                            {rupiah(point.balance)}
+                          </td>
+                          <td className="px-4 py-3 text-right tabular-nums text-muted">
+                            {point.transactionCount.toLocaleString("id-ID")}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </ReportPanel>
+
+            <ReportPanel
+              title="Breakdown per Katalog"
+              description="Total transaksi dikelompokkan per katalog dan diurutkan dari nominal terbesar."
+            >
+              {catalog.isPending ? (
+                <TableSkeleton rows={5} />
+              ) : catalogs.length === 0 ? (
+                <EmptyState
+                  title="Belum ada katalog dalam filter"
+                  description="Katalog muncul setelah transaksi pada proyek dan rentang waktu tertentu dicatat."
+                />
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[600px] text-sm">
+                    <thead>
+                      <tr className="border-b border-border-pink bg-light-pink/70 text-left text-[11px] font-bold uppercase tracking-wide text-muted">
+                        <th className="px-4 py-3">Katalog</th>
+                        <th className="px-4 py-3">Jenis</th>
+                        <th className="px-4 py-3 text-right">Transaksi</th>
+                        <th className="px-4 py-3 text-right">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border-pink">
+                      {catalogs.map((row) => (
+                        <tr key={row.catalogId} className="transition hover:bg-blush/40">
+                          <td className="px-4 py-3">
+                            <p className="font-semibold text-ink">{row.name}</p>
+                            <p className="mt-0.5 text-[11px] font-medium text-muted">{row.code}</p>
+                          </td>
+                          <td className="px-4 py-3">
+                            <Badge className={flowTypeStyles[row.type]}>
+                              {flowTypeLabels[row.type]}
+                            </Badge>
+                          </td>
+                          <td className="px-4 py-3 text-right tabular-nums text-muted">
+                            {row.transactionCount.toLocaleString("id-ID")}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-ink">
+                            {rupiah(row.totalAmount)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </ReportPanel>
+
+            <ReportPanel
+              title="Breakdown per Proyek"
+              description="Perbandingan lintas proyek untuk filter tanggal dan jenis tertentu, termasuk proyek arsip."
+            >
+              {project.isPending ? (
+                <TableSkeleton rows={5} />
+              ) : projectsReport.length === 0 ? (
+                <EmptyState
+                  title="Belum ada proyek dalam filter"
+                  description="Ubah filter atau catat transaksi untuk melihat perbandingan antar proyek."
+                />
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[720px] text-sm">
+                    <thead>
+                      <tr className="border-b border-border-pink bg-light-pink/70 text-left text-[11px] font-bold uppercase tracking-wide text-muted">
+                        <th className="px-4 py-3">Proyek</th>
+                        <th className="px-4 py-3 text-right">Pemasukan</th>
+                        <th className="px-4 py-3 text-right">Pengeluaran</th>
+                        <th className="px-4 py-3 text-right">Saldo</th>
+                        <th className="px-4 py-3 text-right">Transaksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border-pink">
+                      {projectsReport.map((row) => (
+                        <tr key={row.projectId} className="transition hover:bg-blush/40">
+                          <td className="px-4 py-3">
+                            <p className="font-semibold text-ink">{row.name}</p>
+                            <p className="mt-0.5 text-[11px] font-medium text-muted">{row.code}</p>
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-income">
+                            {rupiah(row.totalIncome)}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-expense">
+                            {rupiah(row.totalExpense)}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-ink">
+                            {rupiah(row.balance)}
+                          </td>
+                          <td className="px-4 py-3 text-right tabular-nums text-muted">
+                            {row.transactionCount.toLocaleString("id-ID")}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </ReportPanel>
+          </div>
+        </>
+      )}
+    </>
+  );
+}

@@ -112,13 +112,23 @@ Frontend: `/transactions` with summary cards, project → type → catalog casca
 
 Verification: backend `typecheck` and `build`, frontend `build`, `npm run smoke:transactions` (30 request scenarios including decimal totals `175000.50`, rejected cross-project/wrong-type/invalid amounts, inactive catalog 409, archived read-only), and runtime HTTP checks. All test data was removed.
 
+## Phase 5 status (completed)
+
+Backend report module under `/api/reports`: `GET /summary`, `GET /monthly`, `GET /by-catalog`, `GET /by-project`. All endpoints share project/catalog/type/date-range/search validation and the same `where` builder used by the transaction list. Every amount is returned as a decimal string computed with Prisma `groupBy`; balances are never stored. Monthly buckets include zero-transaction months between the first and last data point (or between explicit `from`/`to` bounds). Reports intentionally include archived projects so historical data stays visible.
+
+The shared transaction filter builder was extracted to `backend/src/utils/transaction-filter.ts`, so list and report filters cannot drift apart.
+
+Frontend: `/reports` with project/type/date filters, summary cards, monthly table, catalog breakdown, and cross-project breakdown. Values are displayed with two decimal places via `decimal.js`. Invalid date ranges disable queries and show a warning. Charts and Excel export remain planned for Phases 6 and 7.
+
+Verification: backend `typecheck`/`build`, `npm run smoke:reports` (18 requests including zero-month buckets, archived-project inclusion, decimal totals `225000.50`, and invalid range/type rejection), frontend `build`, and runtime HTTP check of `/reports`. All test data was removed.
+
 ## Roadmap
 
 1. ✅ Project initialization, database, schema, migration, verified constraints
 2. ✅ Project management API + UI (CRUD, search, status filter, sort, pagination, archive, per-project financial summary)
 3. ✅ Project-specific catalog management (CRUD, type/status filter, search, sort, pagination, per-catalog totals, archive read-only, history protection)
 4. ✅ Transactions with dynamic catalog filtering, pagination, attachments (feature-flagged)
-5. Decimal-safe financial aggregation and report filters
+5. ✅ Decimal-safe financial aggregation and report filters
 6. Dashboard with real data and Recharts
 7. Reports and filtered Excel export
 8. Single-admin authentication and API hardening

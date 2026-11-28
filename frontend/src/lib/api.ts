@@ -44,9 +44,7 @@ export async function apiFetch<T>(
   return payload;
 }
 
-export function toQueryString(
-  params: Record<string, string | number | boolean | undefined | null>,
-): string {
+export function toQueryString(params: object): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value === undefined || value === null || value === "") continue;

@@ -1,0 +1,22 @@
+import type { Request, Response } from "express";
+import { sendSuccess } from "../utils/api-response";
+import { reportService } from "../services/report.service";
+import type { ReportFilters } from "../validators/report.validator";
+
+export const reportController = {
+  async summary(_req: Request, res: Response) {
+    sendSuccess(res, await reportService.summary(res.locals.query as ReportFilters));
+  },
+
+  async monthly(_req: Request, res: Response) {
+    sendSuccess(res, await reportService.monthly(res.locals.query as ReportFilters));
+  },
+
+  async byCatalog(_req: Request, res: Response) {
+    sendSuccess(res, await reportService.byCatalog(res.locals.query as ReportFilters));
+  },
+
+  async byProject(_req: Request, res: Response) {
+    sendSuccess(res, await reportService.byProject(res.locals.query as ReportFilters));
+  },
+};

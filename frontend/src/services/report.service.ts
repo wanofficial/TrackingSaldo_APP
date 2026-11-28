@@ -1,0 +1,30 @@
+import { apiFetch, toQueryString } from "@/lib/api";
+import type {
+  CatalogReportRow,
+  MonthlyReportPoint,
+  ProjectReportRow,
+  ReportFilters,
+  ReportTotals,
+} from "@/types/report";
+
+export const reportService = {
+  async summary(filters: ReportFilters): Promise<ReportTotals> {
+    const response = await apiFetch<ReportTotals>(`/reports/summary${toQueryString(filters)}`);
+    return response.data;
+  },
+
+  async monthly(filters: ReportFilters): Promise<MonthlyReportPoint[]> {
+    const response = await apiFetch<MonthlyReportPoint[]>(`/reports/monthly${toQueryString(filters)}`);
+    return response.data;
+  },
+
+  async byCatalog(filters: ReportFilters): Promise<CatalogReportRow[]> {
+    const response = await apiFetch<CatalogReportRow[]>(`/reports/by-catalog${toQueryString(filters)}`);
+    return response.data;
+  },
+
+  async byProject(filters: ReportFilters): Promise<ProjectReportRow[]> {
+    const response = await apiFetch<ProjectReportRow[]>(`/reports/by-project${toQueryString(filters)}`);
+    return response.data;
+  },
+};

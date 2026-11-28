@@ -1,0 +1,75 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-primary: #d96c91;
+  --color-primary-deep: #b94d76;
+  --color-soft-pink: #f8dce6;
+  --color-blush: #fceef3;
+  --color-light-pink: #fff7fa;
+  --color-mauve: #a66c83;
+  --color-app-bg: #fff9fb;
+  --color-surface: #ffffff;
+  --color-border-pink: #f2dce5;
+  --color-ink: #382630;
+  --color-muted: #917b87;
+  --color-income: #299d78;
+  --color-expense: #d85d72;
+  --color-balance: #c05c85;
+  --color-warning: #d9a441;
+  --font-sans: var(--font-plus-jakarta-sans), ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  * {
+    border-color: var(--color-border-pink);
+  }
+
+  body {
+    background: linear-gradient(180deg, #fff9fb 0%, #fff7fa 100%);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::selection {
+    background: var(--color-soft-pink);
+    color: var(--color-primary-deep);
+  }
+
+  input,
+  select,
+  textarea {
+    color-scheme: light;
+  }
+}
+
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: fade-up 0.35s ease-out both;
+}
+
+.card-shadow {
+  box-shadow: 0 10px 32px -18px rgba(185, 77, 118, 0.35);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-soft-pink);
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+}

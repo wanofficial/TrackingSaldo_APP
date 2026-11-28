@@ -1,0 +1,113 @@
+# TrackingSaldo_App
+
+Project-based financial management system: projects → project-specific income/expense catalogs → transactions → real-time reports and Excel export.
+
+**Stack:** Next.js (App Router, TypeScript, Tailwind, Recharts) · Express (TypeScript, Zod, Prisma) · MySQL (DBngin locally, MySQL-compatible cloud in production).
+
+## Phase 1 status (completed)
+
+Verified local environment:
+
+| Item | Value |
+| --- | --- |
+| Node.js | v24.11.1 |
+| npm | 10.9.2 |
+| DBngin MySQL | 8.4.2, running (not modified) |
+| Host / port | `127.0.0.1:3306` |
+| Login used | `root` (empty password, per project owner's choice) |
+| Application database | `tracking_saldo` (new; `codeflix` and `erp_system` untouched) |
+| Frontend scaffold | Next.js 16.4.6, Tailwind v4, React 19 |
+| Backend | Express 5, Prisma 6.19.3, Zod 4 |
+
+Initial migration: `backend/prisma/migrations/20261128121421_init`.
+
+### Verified database integrity
+
+`node -r dotenv/config scripts/verify-db.mjs` (from `backend/`) confirmed, inside a rolled-back transaction:
+
+- Prisma connects to `tracking_saldo`.
+- `Decimal(18,2)` round-trips exactly (`1234567.89`).
+- Transaction with a catalog from another project is **rejected** by the composite FK.
+- `INCOME` transaction with an `EXPENSE` catalog (and vice versa) is **rejected** by the composite FK.
+- Projects and catalogs with transaction history **cannot be deleted** (`ON DELETE RESTRICT`).
+
+Mechanism: `Transaction(projectId, catalogId, type)` → `Catalog(projectId, id, type)` composite foreign key, backed by `Catalog(projectId, id, type)` unique index. Both business rules are enforced by MySQL itself, not only in the API.
+
+## Folder structure
+
+```
+frontend/src/app/...          pages (dashboard, transactions, projects, catalogs, reports, settings, login)
+frontend/src/components/...   layout, feature components, ui, charts
+frontend/src/services/        typed API clients
+frontend/src/hooks/           React Query hooks
+frontend/src/lib/             API client, money/date helpers
+backend/prisma/               schema.prisma + migrations
+backend/src/config/           env, cors, prisma client
+backend/src/{controllers,services,routes,middlewares,validators,utils,types}/
+backend/scripts/verify-db.mjs constraint verification utility
+tests/                        integration tests (Phase 9)
+```
+
+## Local setup
+
+```powershell
+cd D:\Project\TrackingSaldo_APP
+npm install --prefix backend
+npm install --prefix frontend
+
+Copy-Item backend\.env.example backend\.env          # then set DATABASE_URL/secrets
+Copy-Item frontend\.env.example frontend\.env.local
+
+cd backend
+npx prisma generate
+npx prisma migrate dev --name init   # already applied; use migrate status to check
+npm run dev
+
+# second terminal
+cd frontend
+npm run dev
+```
+
+Useful commands:
+
+```powershell
+npm run prisma:studio   # backend/ — inspect data
+npm run db:verify       # backend/ — re-run constraint checks
+npx prisma migrate status
+```
+
+## Environment variables
+
+`backend/.env` (gitignored) uses `DATABASE_URL="mysql://root@127.0.0.1:3306/tracking_saldo"` for local development. `backend/.env.example` and `frontend/.env.example` contain placeholders only. Production must use a non-localhost MySQL-compatible cloud URL with TLS, separate secrets, and a production CORS origin. Never put database credentials in frontend code.
+
+## Financial rules
+
+- `amount DECIMAL(18,2)`; money is transported as decimal strings and summed with Prisma/SQL aggregates or `decimal.js` — never JavaScript floats as source of truth.
+- No stored balance columns; every summary is recalculated from transactions.
+- Date-only values are `DATE` / `YYYY-MM-DD` strings, displayed as `dd MMM yyyy` in `Asia/Jakarta`; currency format is `Rp 1.000.000` (`id-ID`).
+
+## Phase 2 status (completed)
+
+Backend endpoints under `/api/projects`: `GET /`, `POST /`, `GET /:id`, `PUT /:id`, `PATCH /:id/status`, `DELETE /:id`. Validation is handled with Zod; controllers, services, routes and error handling are separate. Responses use `{ success, data, meta? }`. Project totals are aggregated with Prisma `groupBy` over `Decimal` amounts — no stored balance.
+
+Frontend: shared pink design system, collapsible sidebar/mobile drawer, consistent topbar, `/projects` (search, status filter, sort, pagination, archive/reactivate, delete confirmation), `/projects/new`, `/projects/[id]`, `/projects/[id]/edit` with React Hook Form + Zod, React Query, toasts, skeletons, empty/error states.
+
+Verification: `npm run typecheck` (backend), `npm run build` (frontend), `scripts/smoke-projects.ps1` (all endpoints, expected 201/200/409/400/404), and runtime checks of `/projects` and `/projects/new` both returned HTTP 200. Smoke-test data was deleted; the database is left empty.
+
+## Roadmap
+
+1. ✅ Project initialization, database, schema, migration, verified constraints
+2. ✅ Project management API + UI (CRUD, search, status filter, sort, pagination, archive, per-project financial summary)
+3. Project-specific catalog management
+4. Transactions with dynamic catalog filtering, pagination, attachments
+5. Decimal-safe financial aggregation and report filters
+6. Dashboard with real data and Recharts
+7. Reports and filtered Excel export
+8. Single-admin authentication and API hardening
+9. Tests and deployment (frontend Vercel, backend Render, managed MySQL-compatible DB)
+
+## Known items to resolve before production
+
+- `npm audit` reports advisories in Prisma 6 CLI dependencies and ExcelJS/uuid that require major upgrades (Prisma 7 / ExcelJS 3). Address deliberately in Phase 8/9 with compatibility testing rather than forcing a breaking change now.
+- Attachments use local storage in development only. Production upload requires object storage; otherwise `ALLOW_ATTACHMENTS=false` and the feature is documented as unavailable.
+- TiDB Cloud Starter's current free-tier quotas, TLS requirements and MySQL compatibility (FKs, indexes, enums, DECIMAL, composite FKs) must be verified before deployment. PostgreSQL/Neon are explicitly out of scope.

@@ -1,0 +1,225 @@
+"use client";
+
+import {
+  ArrowLeft,
+  Boxes,
+  CalendarDays,
+  CircleDollarSign,
+  Pencil,
+  ReceiptText,
+  TrendingDown,
+  TrendingUp,
+  Trash2,
+} from "lucide-react";
+import Link from "next/link";
+import { useState } from "react";
+import { toast } from "sonner";
+import { projectStatusLabels, projectStatusStyles } from "@/constants/project";
+import { useDeleteProject, useProject, useProjectStatus } from "@/hooks/useProjects";
+import { formatCurrency, formatDate, formatDateTime } from "@/lib/format";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ErrorState, LoadingState } from "@/components/ui/feedback";
+import { ConfirmModal } from "@/components/ui/modal";
+import { PageHeader } from "@/components/ui/page-header";
+import { StatCard } from "@/components/ui/stat-card";
+
+export function ProjectDetail({ id }: { id: string }) {
+  const query = useProject(id);
+  const remove = useDeleteProject();
+  const [pendingDelete, setPendingDelete] = useState(false);
+  const [pendingArchive, setPendingArchive] = useState(false);
+  const setStatus = useProjectStatus(id);
+
+  if (query.isPending) return <LoadingState label="Memuat detail proyek…" />;
+  if (query.isError || !query.data) {
+    return <ErrorState message={query.error?.message ?? "Proyek tidak ditemukan."} />;
+  }
+
+  const project = query.data;
+
+  return (
+    <>
+      <PageHeader
+        eyebrow={project.code}
+        title={project.name}
+        description={project.description ?? "Proyek tanpa deskripsi."}
+        actions={
+          <>
+            <Link href="/projects">
+              <Button variant="ghost" size="sm">
+                <ArrowLeft className="h-4 w-4" />
+                Kembali
+              </Button>
+            </Link>
+            <Link href={`/projects/${id}/edit`}>
+              <Button variant="outline" size="sm">
+                <Pencil className="h-4 w-4" />
+                Ubah
+              </Button>
+            </Link>
+            {project.status !== "ARCHIVED" && (
+              <Button variant="secondary" size="sm" onClick={() => setPendingArchive(true)}>
+                Arsipkan
+              </Button>
+            )}
+            <Button variant="outline" size="sm" onClick={() => setPendingDelete(true)}>
+              <Trash2 className="h-4 w-4" />
+              Hapus
+            </Button>
+          </>
+        }
+      />
+
+      <div className="mb-5 flex flex-wrap items-center gap-3">
+        <Badge className={projectStatusStyles[project.status]}>
+          {projectStatusLabels[project.status]}
+        </Badge>
+        <span className="flex items-center gap-1.5 text-xs text-muted">
+          <CalendarDays className="h-3.5 w-3.5" />
+          {formatDate(project.startDate)} — {formatDate(project.endDate)}
+        </span>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard
+          label="Total Pemasukan"
+          value={formatCurrency(project.summary.totalIncome)}
+          icon={TrendingUp}
+          tone="income"
+        />
+        <StatCard
+          label="Total Pengeluaran"
+          value={formatCurrency(project.summary.totalExpense)}
+          icon={TrendingDown}
+          tone="expense"
+        />
+        <StatCard
+          label="Saldo Proyek"
+          value={formatCurrency(project.summary.balance)}
+          icon={CircleDollarSign}
+          tone="balance"
+          hint="Dihitung dari seluruh transaksi"
+        />
+        <StatCard
+          label="Katalog & Transaksi"
+          value={`${project.summary.catalogCount} / ${project.summary.transactionCount}`}
+          icon={Boxes}
+          tone="primary"
+          hint="Jumlah katalog / transaksi"
+        />
+      </div>
+
+      <div className="mt-5 grid gap-5 lg:grid-cols-3">
+        <Card className="lg:col-span-2">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <ReceiptText className="h-4 w-4 text-primary" />
+              Transaksi terakhir
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            {project.recentTransactions.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-border-pink bg-light-pink/50 px-4 py-10 text-center">
+                <p className="text-sm font-medium text-ink">Belum ada transaksi</p>
+                <p className="mt-1 text-xs text-muted">
+                  Transaksi pemasukan dan pengeluaran akan tampil di sini.
+                </p>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[520px] text-sm">
+                  <thead>
+                    <tr className="border-b border-border-pink text-left text-[11px] uppercase tracking-wide text-muted">
+                      <th className="py-2">Tanggal</th>
+                      <th className="py-2">Keterangan</th>
+                      <th className="py-2">Katalog</th>
+                      <th className="py-2 text-right">Jumlah</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border-pink">
+                    {project.recentTransactions.map((transaction) => (
+                      <tr key={transaction.id}>
+                        <td className="py-3 text-xs text-muted">
+                          {formatDate(transaction.transactionDate)}
+                        </td>
+                        <td className="py-3 font-medium text-ink">{transaction.description}</td>
+                        <td className="py-3 text-xs text-muted">{transaction.catalogName}</td>
+                        <td
+                          className={`py-3 text-right font-semibold tabular-nums ${
+                            transaction.type === "INCOME" ? "text-income" : "text-expense"
+                          }`}
+                        >
+                          {transaction.type === "INCOME" ? "+" : "−"}
+                          {formatCurrency(transaction.amount)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Informasi proyek</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3 text-sm">
+            <div className="flex justify-between gap-4">
+              <span className="text-muted">Kode</span>
+              <span className="font-semibold text-ink">{project.code}</span>
+            </div>
+            <div className="flex justify-between gap-4">
+              <span className="text-muted">Dibuat</span>
+              <span className="text-right text-ink">{formatDateTime(project.createdAt)}</span>
+            </div>
+            <div className="flex justify-between gap-4">
+              <span className="text-muted">Diperbarui</span>
+              <span className="text-right text-ink">{formatDateTime(project.updatedAt)}</span>
+            </div>
+            <div className="rounded-xl bg-blush p-3 text-xs leading-relaxed text-mauve">
+              Saldo tidak disimpan sebagai angka terpisah. Nilai di atas selalu dihitung ulang dari
+              transaksi proyek ini.
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      <ConfirmModal
+        open={pendingArchive}
+        title="Arsipkan proyek?"
+        description="Proyek arsip tetap muncul di laporan historis, tetapi tidak dapat menerima transaksi baru sampai diaktifkan kembali."
+        loading={setStatus.isPending}
+        onConfirm={() =>
+          setStatus.mutate("ARCHIVED", {
+            onSuccess: () => setPendingArchive(false),
+            onError: (error) => toast.error(error.message),
+          })
+        }
+        onCancel={() => setPendingArchive(false)}
+      />
+
+      <ConfirmModal
+        open={pendingDelete}
+        title="Hapus proyek?"
+        description="Proyek dengan riwayat transaksi tidak dapat dihapus. Katalog tanpa transaksi akan ikut dihapus."
+        confirmLabel="Ya, hapus"
+        danger
+        loading={remove.isPending}
+        onConfirm={() => {
+          remove.mutate(id, {
+            onSuccess: () => {
+              setPendingDelete(false);
+              window.location.href = "/projects";
+            },
+            onError: (error) => toast.error(error.message),
+          });
+        }}
+        onCancel={() => setPendingDelete(false)}
+      />
+    </>
+  );
+}

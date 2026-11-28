@@ -17,10 +17,11 @@ function invalidateRelated(queryClient: ReturnType<typeof useQueryClient>) {
   queryClient.invalidateQueries({ queryKey: ["projects"] });
 }
 
-export function useTransactions(params: TransactionListParams) {
+export function useTransactions(params: TransactionListParams, enabled = true) {
   return useQuery({
     queryKey: keys.list(params),
     queryFn: () => transactionService.list(params),
+    enabled,
   });
 }
 

@@ -1,7 +1,5 @@
 "use client";
 
-import { format, parseISO } from "date-fns";
-import { id as idLocale } from "date-fns/locale";
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -20,7 +18,7 @@ import {
   useProjectReport,
   useReportSummary,
 } from "@/hooks/useReports";
-import { formatDecimal } from "@/lib/format";
+import { formatDecimal, formatMonth } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -33,14 +31,6 @@ import type { ReportFilters } from "@/types/report";
 
 function rupiah(value: string): string {
   return `Rp ${formatDecimal(value)}`;
-}
-
-function monthLabel(value: string): string {
-  try {
-    return format(parseISO(`${value}-01`), "MMM yyyy", { locale: idLocale });
-  } catch {
-    return value;
-  }
 }
 
 function ReportPanel({
@@ -245,7 +235,7 @@ export function ReportsView() {
                       {months.map((point) => (
                         <tr key={point.month} className="transition hover:bg-blush/40">
                           <td className="whitespace-nowrap px-4 py-3 font-semibold capitalize text-ink">
-                            {monthLabel(point.month)}
+                            {formatMonth(point.month)}
                           </td>
                           <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-income">
                             {rupiah(point.totalIncome)}

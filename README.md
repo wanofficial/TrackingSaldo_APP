@@ -122,6 +122,14 @@ Frontend: `/reports` with project/type/date filters, summary cards, monthly tabl
 
 Verification: backend `typecheck`/`build`, `npm run smoke:reports` (18 requests including zero-month buckets, archived-project inclusion, decimal totals `225000.50`, and invalid range/type rejection), frontend `build`, and runtime HTTP check of `/reports`. All test data was removed.
 
+## Phase 6 status (completed)
+
+Dashboard at `/dashboard` (and `/` now redirects there) shows real data from the Phase 4/5 endpoints; no backend or schema changes were needed. Period selector (`year`, last 6 months, all data) and optional project filter are translated into the existing `ReportFilters`.
+
+Recharts components live in `frontend/src/components/charts/`: monthly income/expense area chart, income-vs-expense donut, and top-5 catalogs bar chart. Decimal strings are converted to numbers only at the rendering boundary; tooltips use `decimal.js` formatting. Recent transactions come from `/api/transactions?limit=5`. Loading skeletons, empty states, error retry, responsive grids, and pink tooltips follow the shared design system.
+
+Verification: frontend `build`, runtime `/dashboard` → 200, root path contains the Next 16 `NEXT_REDIRECT;replace;/dashboard;307` payload, and API checks confirmed decimal totals `15000.25`/`4000.00`, 2 monthly buckets, and the 5-item recent list query. Test data was removed.
+
 ## Roadmap
 
 1. ✅ Project initialization, database, schema, migration, verified constraints
@@ -129,7 +137,7 @@ Verification: backend `typecheck`/`build`, `npm run smoke:reports` (18 requests 
 3. ✅ Project-specific catalog management (CRUD, type/status filter, search, sort, pagination, per-catalog totals, archive read-only, history protection)
 4. ✅ Transactions with dynamic catalog filtering, pagination, attachments (feature-flagged)
 5. ✅ Decimal-safe financial aggregation and report filters
-6. Dashboard with real data and Recharts
+6. ✅ Dashboard with real data and Recharts
 7. Reports and filtered Excel export
 8. Single-admin authentication and API hardening
 9. Tests and deployment (frontend Vercel, backend Render, managed MySQL-compatible DB)

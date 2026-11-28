@@ -39,6 +39,14 @@ export function formatDateTime(value: string | null | undefined): string {
   }
 }
 
+export function formatMonth(value: string): string {
+  try {
+    return format(parseISO(`${value}-01`), "MMM yyyy", { locale: idLocale });
+  } catch {
+    return value;
+  }
+}
+
 export function todayIso(): string {
   return format(new Date(), "yyyy-MM-dd");
 }

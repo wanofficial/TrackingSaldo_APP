@@ -1,0 +1,37 @@
+import type { FlowType } from "@prisma/client";
+
+export interface TransactionRecord {
+  id: string;
+  projectId: string;
+  catalogId: string;
+  type: FlowType;
+  transactionDate: string;
+  amount: string;
+  description: string;
+  attachmentPath: string | null;
+  hasAttachment: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface TransactionWithNames extends TransactionRecord {
+  projectName: string;
+  catalogName: string;
+}
+
+export interface TransactionTotals {
+  totalIncome: string;
+  totalExpense: string;
+  balance: string;
+}
+
+export interface ListTransactionsResult {
+  items: TransactionWithNames[];
+  meta: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+    summary: TransactionTotals;
+  };
+}

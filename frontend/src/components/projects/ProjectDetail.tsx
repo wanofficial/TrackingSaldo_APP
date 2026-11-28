@@ -2,6 +2,7 @@
 
 import {
   ArrowLeft,
+  ArrowLeftRight,
   Boxes,
   CalendarDays,
   CircleDollarSign,
@@ -58,6 +59,12 @@ export function ProjectDetail({ id }: { id: string }) {
               <Button variant="outline" size="sm">
                 <FolderTree className="h-4 w-4" />
                 Kelola Katalog
+              </Button>
+            </Link>
+            <Link href={`/transactions?projectId=${id}`}>
+              <Button variant="outline" size="sm">
+                <ArrowLeftRight className="h-4 w-4" />
+                Transaksi
               </Button>
             </Link>
             <Link href={`/projects/${id}/edit`}>

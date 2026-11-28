@@ -102,12 +102,22 @@ Frontend: `/projects/[id]/catalogs` with type/status filters, search, sorting, p
 
 Verification: backend `typecheck`, frontend `build`, `npm run smoke:catalogs` (21 request scenarios including duplicate rejection, cross-project 404, decimal total `125000.50`, history delete protection, archived read-only), and runtime HTTP 200 for `/projects/[id]/catalogs` with real data. All test data was removed.
 
+## Phase 4 status (completed)
+
+Backend endpoints under `/api/transactions`: `GET /` (project/catalog/type/date-range/search filters, sorting, pagination), `POST /`, `GET /:id`, `PUT /:id`, `DELETE /:id`, `GET /:id/attachment`. The list `meta` carries income/expense/balance totals computed over the **full filtered set** with Prisma `groupBy` on `Decimal`, not just the current page. Amounts are validated decimal strings (max 2 fraction digits, > 0); project/catalog/type consistency is checked in the service and enforced by the composite FK. Archived projects and inactive catalogs reject new/updated transactions; archived projects also reject transaction deletion.
+
+Attachments are behind `ALLOW_ATTACHMENTS` (default `false`). When enabled: 5 MB limit, JPG/PNG/WEBP/PDF only, stored under `backend/uploads/`, downloaded through a path-validated endpoint, and removed with the transaction. Frontend reads `NEXT_PUBLIC_ALLOW_ATTACHMENTS` to show or disable the upload field.
+
+Frontend: `/transactions` with summary cards, project → type → catalog cascading filters, date range, search, sorting, pagination, pink modal form (React Hook Form + Zod), delete confirmation, and mobile cards. `?projectId=` from the project detail page preselects the project; Next 16 `useSearchParams` usage is wrapped in `Suspense`.
+
+Verification: backend `typecheck` and `build`, frontend `build`, `npm run smoke:transactions` (30 request scenarios including decimal totals `175000.50`, rejected cross-project/wrong-type/invalid amounts, inactive catalog 409, archived read-only), and runtime HTTP checks. All test data was removed.
+
 ## Roadmap
 
 1. ✅ Project initialization, database, schema, migration, verified constraints
 2. ✅ Project management API + UI (CRUD, search, status filter, sort, pagination, archive, per-project financial summary)
 3. ✅ Project-specific catalog management (CRUD, type/status filter, search, sort, pagination, per-catalog totals, archive read-only, history protection)
-4. Transactions with dynamic catalog filtering, pagination, attachments
+4. ✅ Transactions with dynamic catalog filtering, pagination, attachments (feature-flagged)
 5. Decimal-safe financial aggregation and report filters
 6. Dashboard with real data and Recharts
 7. Reports and filtered Excel export

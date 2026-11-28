@@ -6,6 +6,7 @@ import { allowedOrigins } from "./config/env";
 import { errorHandler, notFoundHandler } from "./middlewares/error-handler";
 import { catalogRoutes } from "./routes/catalog.routes";
 import { projectRoutes } from "./routes/project.routes";
+import { transactionRoutes } from "./routes/transaction.routes";
 
 export function createApp() {
   const app = express();
@@ -29,6 +30,7 @@ export function createApp() {
 
   app.use("/api/projects", projectRoutes);
   app.use("/api/projects/:projectId/catalogs", catalogRoutes);
+  app.use("/api/transactions", transactionRoutes);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

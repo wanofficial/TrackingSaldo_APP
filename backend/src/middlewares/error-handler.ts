@@ -1,6 +1,8 @@
 import { Prisma } from "@prisma/client";
 import type { NextFunction, Request, Response } from "express";
+import multer from "multer";
 import { ZodError } from "zod";
+import { env } from "../config/env";
 import { AppError } from "../utils/errors";
 import { sendError } from "../utils/api-response";
 
@@ -20,6 +22,15 @@ export function errorHandler(
       message: issue.message,
     }));
     sendError(res, 400, "VALIDATION_ERROR", "Periksa kembali input Anda.", details);
+    return;
+  }
+
+  if (error instanceof multer.MulterError) {
+    const message =
+      error.code === "LIMIT_FILE_SIZE"
+        ? `Ukuran lampiran maksimal ${env.MAX_ATTACHMENT_MB} MB.`
+        : "Lampiran tidak dapat diproses.";
+    sendError(res, 400, "VALIDATION_ERROR", message);
     return;
   }
 

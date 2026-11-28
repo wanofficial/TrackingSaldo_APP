@@ -13,6 +13,7 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:studio": "prisma studio",
     "db:verify": "node -r dotenv/config scripts/verify-db.mjs",
+    "db:test": "node scripts/setup-test-db.mjs",
     "admin:create": "node scripts/create-admin.mjs",
     "smoke:projects": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\smoke-projects.ps1",
     "smoke:catalogs": "node scripts/smoke-catalogs.mjs",

@@ -155,6 +155,14 @@ The frontend has a pink `/login` form (React Hook Form + Zod), an `AuthProvider`
 
 Verification: backend `typecheck`/`build`, `npm run smoke:auth` (public health 200; protected endpoints 401 without cookie; wrong password 401 with no email disclosure; login sets HttpOnly/SameSite cookie; `me`, projects, and reports 200 with cookie; logout invalidates the session; login rate limit returns 429), frontend `build`, and runtime `/login` → 200. Temporary admin and sessions were deleted (verified 0 rows). No schema or migration changes.
 
+## Phase 9 status (completed)
+
+Backend tests use Vitest (`npm test`): unit tests cover `buildTransactionWhere` and the Zod report/login schemas; a Supertest integration suite covers public health, protected 401s, generic auth failures, secure cookie login, full CRUD + decimal totals, invalid filters, XLSX export, and logout invalidation. Tests run against a separate `tracking_saldo_test` database (`npm run db:test` prepares it), leaving development data untouched. 14 tests pass.
+
+Production preparation is documented in `DEPLOYMENT.md`: Vercel frontend, Render API, managed MySQL-compatible DB with TLS, migration and admin bootstrap steps, required environment variables, `COOKIE_SAME_SITE=none` + `secure` cookies, and `trust proxy` for accurate rate limiting. A local production-like run confirmed `HttpOnly; Secure; SameSite=None`, `Cache-Control: no-store`, and a clean dev DB afterwards.
+
+Verification: backend `npm test` (14 passed), `typecheck`, `build`; frontend `build`; runtime `/login`, `/dashboard`, `/reports`, `/projects`, `/transactions` → 200; API health → 200. No credentials are stored in the repository.
+
 ## Roadmap
 
 1. ✅ Project initialization, database, schema, migration, verified constraints
@@ -165,7 +173,7 @@ Verification: backend `typecheck`/`build`, `npm run smoke:auth` (public health 2
 6. ✅ Dashboard with real data and Recharts
 7. ✅ Reports and filtered Excel export
 8. ✅ Single-admin authentication and API hardening
-9. Tests and deployment (frontend Vercel, backend Render, managed MySQL-compatible DB)
+9. ✅ Tests and deployment (frontend Vercel, backend Render, managed MySQL-compatible DB)
 
 ## Known items to resolve before production
 

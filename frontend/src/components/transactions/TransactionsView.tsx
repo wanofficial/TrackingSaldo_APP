@@ -71,6 +71,7 @@ function TransactionFormModal({
     handleSubmit,
     watch,
     setValue,
+    getValues,
     formState: { errors, isSubmitting },
   } = useForm<TransactionFormValues>({
     resolver: zodResolver(transactionFormSchema),
@@ -105,6 +106,21 @@ function TransactionFormModal({
     transaction && !catalogs.some((item) => item.id === transaction.catalogId)
       ? [{ id: transaction.catalogId, name: transaction.catalogName }, ...catalogs]
       : catalogs;
+  const selectedCatalogName = catalogs.find((item) => item.id === catalogId)?.name
+    ?? (transaction?.catalogId === catalogId ? transaction.catalogName : undefined);
+  const autoFilledName = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!catalogId || !selectedCatalogName) return;
+    const current = getValues("description").trim();
+    if (!current || current === autoFilledName.current) {
+      setValue("description", selectedCatalogName, {
+        shouldValidate: true,
+        shouldDirty: true,
+      });
+    }
+    autoFilledName.current = selectedCatalogName;
+  }, [catalogId, selectedCatalogName, getValues, setValue]);
 
   const busy = isSubmitting || create.isPending || update.isPending;
   const submit = handleSubmit(async (values) => {
@@ -218,10 +234,15 @@ function TransactionFormModal({
             </div>
           </Field>
         </div>
-        <Field label="Keterangan" required error={errors.description?.message}>
+        <Field
+          label="Keterangan"
+          required
+          error={errors.description?.message}
+          hint="Otomatis terisi dari katalog yang dipilih, tetap bisa diedit."
+        >
           <Textarea
             {...register("description")}
-            placeholder="Contoh: Pembayaran vendor bulan Januari"
+            placeholder="Contoh: Pembelian Pasir"
             disabled={busy}
           />
         </Field>

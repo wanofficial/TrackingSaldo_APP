@@ -9,7 +9,8 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { navigationGroups } from "@/constants/navigation";
+import { navigationGroups, type NavItem } from "@/constants/navigation";
+import { useProjects } from "@/hooks/useProjects";
 import { cn } from "@/lib/utils";
 
 interface SidebarProps {
@@ -28,6 +29,17 @@ function SidebarContent({
   pathname: string;
   onToggleCollapse: () => void;
 }) {
+  const projectsQuery = useProjects({
+    status: "ACTIVE",
+    limit: 1,
+    sortBy: "createdAt",
+    sortOrder: "desc",
+  });
+  const firstProjectId = projectsQuery.data?.items[0]?.id;
+  const resolveHref = (item: NavItem) =>
+    item.dynamic === "firstProjectCatalogs" && firstProjectId
+      ? `/projects/${firstProjectId}/catalogs`
+      : item.href;
   const isActive = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
 
   return (
@@ -56,12 +68,13 @@ function SidebarContent({
             )}
             <div className="space-y-1">
               {group.items.map((item) => {
-                const active = isActive(item.href);
+                const href = resolveHref(item);
+                const active = isActive(href);
                 const Icon = item.icon;
                 return (
                   <Link
                     key={item.href}
-                    href={item.href}
+                    href={href}
                     title={collapsed ? item.label : undefined}
                     className={cn(
                       "relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-200",

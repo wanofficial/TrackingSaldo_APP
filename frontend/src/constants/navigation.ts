@@ -2,6 +2,7 @@ import {
   ChartNoAxesCombined,
   FolderKanban,
   LayoutDashboard,
+  ListTree,
   ArrowLeftRight,
   type LucideIcon,
 } from "lucide-react";
@@ -10,6 +11,7 @@ export interface NavItem {
   label: string;
   href: string;
   icon: LucideIcon;
+  dynamic?: "firstProjectCatalogs";
 }
 
 export interface NavGroup {
@@ -27,6 +29,7 @@ export const navigationGroups: NavGroup[] = [
     items: [
       { label: "Transactions", href: "/transactions", icon: ArrowLeftRight },
       { label: "Projects", href: "/projects", icon: FolderKanban },
+      { label: "Katalog", href: "/projects", icon: ListTree, dynamic: "firstProjectCatalogs" },
       { label: "Financial Reports", href: "/reports", icon: ChartNoAxesCombined },
     ],
   },

@@ -11,11 +11,11 @@ import type {
 
 export const catalogService = {
   async list(projectId: string, params: CatalogListParams = {}): Promise<CatalogListResult> {
-    const response = await apiFetch<CatalogListResult>(
+    const response = await apiFetch<CatalogWithSummary[]>(
       `/projects/${projectId}/catalogs${toQueryString(params as Record<string, string | number | undefined>)}`,
     );
     return {
-      items: response.data.items,
+      items: response.data,
       meta: response.meta as unknown as PaginationMeta,
     };
   },

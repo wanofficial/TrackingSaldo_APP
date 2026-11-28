@@ -18,11 +18,11 @@ function toFormData(input: TransactionInput, file?: File | null): FormData {
 
 export const transactionService = {
   async list(params: TransactionListParams = {}): Promise<TransactionListResult> {
-    const response = await apiFetch<TransactionListResult>(
+    const response = await apiFetch<TransactionWithNames[]>(
       `/transactions${toQueryString(params as Record<string, string | number | undefined>)}`,
     );
     return {
-      items: response.data.items,
+      items: response.data,
       meta: response.meta as unknown as PaginationMeta & {
         summary: TransactionListResult["meta"]["summary"];
       },

@@ -12,11 +12,11 @@ import type {
 
 export const projectService = {
   async list(params: ProjectListParams = {}): Promise<ProjectListResult> {
-    const response = await apiFetch<ProjectListResult>(
+    const response = await apiFetch<ProjectWithSummary[]>(
       `/projects${toQueryString(params as Record<string, string | number | undefined>)}`,
     );
     return {
-      items: response.data.items,
+      items: response.data,
       meta: response.meta as unknown as PaginationMeta,
     };
   },

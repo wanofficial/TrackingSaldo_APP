@@ -43,6 +43,7 @@ export const routeTitles: Record<string, { title: string; section: string }> = {
   "/dashboard": { title: "Dashboard", section: "Overview" },
   "/transactions": { title: "Transactions", section: "Financial Management" },
   "/projects": { title: "Projects", section: "Financial Management" },
+  "/projects/new": { title: "Tambah Proyek", section: "Financial Management" },
   "/catalogs": { title: "Catalogs", section: "Financial Management" },
   "/reports": { title: "Financial Reports", section: "Financial Management" },
   "/settings": { title: "Settings", section: "Preferences" },

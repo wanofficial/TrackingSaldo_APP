@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, Eye, FolderPlus, Pencil, RotateCcw, Search, Trash2 } from "lucide-react";
+import { Archive, Eye, FolderPlus, FolderTree, Pencil, RotateCcw, Search, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -205,6 +205,13 @@ export function ProjectsView() {
                           aria-label={`Lihat ${project.name}`}
                         >
                           <Eye className="h-4 w-4" />
+                        </Link>
+                        <Link
+                          href={`/projects/${project.id}/catalogs`}
+                          className="rounded-lg p-2 text-muted transition hover:bg-blush hover:text-primary-deep"
+                          aria-label={`Katalog ${project.name}`}
+                        >
+                          <FolderTree className="h-4 w-4" />
                         </Link>
                         <Link
                           href={`/projects/${project.id}/edit`}

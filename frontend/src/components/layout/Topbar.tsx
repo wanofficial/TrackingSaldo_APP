@@ -16,13 +16,26 @@ export function Topbar({ onOpenMobile }: { onOpenMobile: () => void }) {
     setToday(format(new Date(), "EEEE, dd MMMM yyyy", { locale: idLocale }));
   }, []);
 
+  const projectRoute = pathname.match(/^\/projects\/([^/]+)(\/(catalogs|edit))?/);
+  const dynamicMatch =
+    projectRoute && projectRoute[1] !== "new"
+      ? {
+          title: projectRoute[3] === "catalogs"
+            ? "Katalog Proyek"
+            : projectRoute[3] === "edit"
+              ? "Ubah Proyek"
+              : "Detail Proyek",
+          section: "Financial Management",
+        }
+      : null;
   const match =
+    dynamicMatch ??
     Object.entries(routeTitles)
       .filter(([route]) => pathname === route || pathname.startsWith(`${route}/`))
       .sort((a, b) => b[0].length - a[0].length)[0]?.[1] ?? {
-    title: "TrackingSaldo",
-    section: "Overview",
-  };
+      title: "TrackingSaldo",
+      section: "Overview",
+    };
 
   return (
     <header className="sticky top-0 z-20 border-b border-border-pink bg-white/80 backdrop-blur-xl">

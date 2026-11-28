@@ -94,11 +94,19 @@ Frontend: shared pink design system, collapsible sidebar/mobile drawer, consiste
 
 Verification: `npm run typecheck` (backend), `npm run build` (frontend), `scripts/smoke-projects.ps1` (all endpoints, expected 201/200/409/400/404), and runtime checks of `/projects` and `/projects/new` both returned HTTP 200. Smoke-test data was deleted; the database is left empty.
 
+## Phase 3 status (completed)
+
+Backend endpoints under `/api/projects/:projectId/catalogs`: `GET /`, `POST /`, `GET /:id`, `PUT /:id`, `PATCH /:id/status`, `DELETE /:id`. Catalog `type` is immutable after creation (transactions reference it through the composite FK). Code is unique per project; name is unique per project and type (case-insensitive via MySQL collation). Archived projects are read-only; catalogs with transaction history cannot be deleted (use `INACTIVE` instead). Each catalog reports transaction count and total amount recalculated with Prisma `groupBy` on `Decimal`.
+
+Frontend: `/projects/[id]/catalogs` with type/status filters, search, sorting, pagination, pink modal form (React Hook Form + Zod), status/delete confirmations, mobile cards, read-only banner for archived projects. Entry points added to the project detail page and project list; topbar shows dynamic sub-page titles.
+
+Verification: backend `typecheck`, frontend `build`, `npm run smoke:catalogs` (21 request scenarios including duplicate rejection, cross-project 404, decimal total `125000.50`, history delete protection, archived read-only), and runtime HTTP 200 for `/projects/[id]/catalogs` with real data. All test data was removed.
+
 ## Roadmap
 
 1. ✅ Project initialization, database, schema, migration, verified constraints
 2. ✅ Project management API + UI (CRUD, search, status filter, sort, pagination, archive, per-project financial summary)
-3. Project-specific catalog management
+3. ✅ Project-specific catalog management (CRUD, type/status filter, search, sort, pagination, per-catalog totals, archive read-only, history protection)
 4. Transactions with dynamic catalog filtering, pagination, attachments
 5. Decimal-safe financial aggregation and report filters
 6. Dashboard with real data and Recharts

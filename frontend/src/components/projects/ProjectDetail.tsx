@@ -5,6 +5,7 @@ import {
   Boxes,
   CalendarDays,
   CircleDollarSign,
+  FolderTree,
   Pencil,
   ReceiptText,
   TrendingDown,
@@ -51,6 +52,12 @@ export function ProjectDetail({ id }: { id: string }) {
               <Button variant="ghost" size="sm">
                 <ArrowLeft className="h-4 w-4" />
                 Kembali
+              </Button>
+            </Link>
+            <Link href={`/projects/${id}/catalogs`}>
+              <Button variant="outline" size="sm">
+                <FolderTree className="h-4 w-4" />
+                Kelola Katalog
               </Button>
             </Link>
             <Link href={`/projects/${id}/edit`}>
@@ -109,6 +116,7 @@ export function ProjectDetail({ id }: { id: string }) {
           tone="primary"
           hint="Jumlah katalog / transaksi"
         />
+
       </div>
 
       <div className="mt-5 grid gap-5 lg:grid-cols-3">
@@ -171,6 +179,15 @@ export function ProjectDetail({ id }: { id: string }) {
             <div className="flex justify-between gap-4">
               <span className="text-muted">Kode</span>
               <span className="font-semibold text-ink">{project.code}</span>
+            </div>
+            <div className="flex justify-between gap-4">
+              <span className="text-muted">Katalog</span>
+              <Link
+                href={`/projects/${id}/catalogs`}
+                className="font-semibold text-primary hover:text-primary-deep"
+              >
+                Kelola ({project.summary.catalogCount})
+              </Link>
             </div>
             <div className="flex justify-between gap-4">
               <span className="text-muted">Dibuat</span>

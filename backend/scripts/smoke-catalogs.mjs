@@ -46,7 +46,6 @@ try {
   expect(empty.payload.data.length, 0, "empty catalog list");
 
   const income = await request("POST", `/projects/${projectId}/catalogs`, {
-    code: "IN-CO",
     name: "Pemasukan Uji",
     type: "INCOME",
     description: "Katalog pemasukan",
@@ -56,7 +55,6 @@ try {
   created.catalogs.push(incomeId);
 
   const expense = await request("POST", `/projects/${projectId}/catalogs`, {
-    code: "EX-CO",
     name: "Pengeluaran Uji",
     type: "EXPENSE",
   });
@@ -66,16 +64,6 @@ try {
 
   expect(
     (await request("POST", `/projects/${projectId}/catalogs`, {
-      code: "in-co",
-      name: "Kode Duplikat",
-      type: "EXPENSE",
-    })).status,
-    409,
-    "duplicate code (case-insensitive)",
-  );
-  expect(
-    (await request("POST", `/projects/${projectId}/catalogs`, {
-      code: "IN-CO-2",
       name: "pemasukan uji",
       type: "INCOME",
     })).status,
@@ -84,7 +72,6 @@ try {
   );
   expect(
     (await request("POST", `/projects/${projectId}/catalogs`, {
-      code: "X",
       name: "",
       type: "INVALID",
     })).status,
@@ -151,7 +138,6 @@ try {
   );
   expect(
     (await request("POST", `/projects/${projectId}/catalogs`, {
-      code: "BLOCKED",
       name: "Diblokir",
       type: "INCOME",
     })).status,

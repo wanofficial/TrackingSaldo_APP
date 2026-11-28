@@ -119,7 +119,7 @@ export const reportService = {
 
     const catalogs = await prisma.catalog.findMany({
       where: { id: { in: groups.map((group) => group.catalogId) } },
-      select: { id: true, code: true, name: true, type: true },
+      select: { id: true, name: true, type: true },
     });
     const byId = new Map(catalogs.map((catalog) => [catalog.id, catalog]));
 
@@ -130,7 +130,6 @@ export const reportService = {
         return [
           {
             catalogId: catalog.id,
-            code: catalog.code,
             name: catalog.name,
             type: catalog.type,
             totalAmount: (group._sum.amount ?? ZERO).toFixed(2),

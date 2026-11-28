@@ -1,12 +1,5 @@
 import { z } from "zod";
 
-const catalogCode = z
-  .string()
-  .trim()
-  .min(2, "Kode minimal 2 karakter")
-  .max(64, "Kode maksimal 64 karakter")
-  .regex(/^[A-Za-z0-9._-]+$/, "Kode hanya boleh huruf, angka, titik, garis bawah, dan tanda hubung");
-
 const catalogName = z
   .string()
   .trim()
@@ -19,7 +12,6 @@ const flowType = z.enum(["INCOME", "EXPENSE"]);
 const catalogStatus = z.enum(["ACTIVE", "INACTIVE"]);
 
 export const createCatalogSchema = z.object({
-  code: catalogCode,
   name: catalogName,
   type: flowType,
   description: catalogDescription,
@@ -29,7 +21,6 @@ export const createCatalogSchema = z.object({
 // Type cannot be changed: transactions reference the catalog's type through a composite FK.
 export const updateCatalogSchema = z
   .object({
-    code: catalogCode.optional(),
     name: catalogName.optional(),
     description: catalogDescription,
     status: catalogStatus.optional(),
@@ -46,7 +37,7 @@ export const listCatalogsQuerySchema = z.object({
   search: z.string().trim().max(100).optional(),
   type: flowType.optional(),
   status: catalogStatus.optional(),
-  sortBy: z.enum(["code", "name", "createdAt", "status"]).default("createdAt"),
+  sortBy: z.enum(["name", "createdAt", "status"]).default("createdAt"),
   sortOrder: z.enum(["asc", "desc"]).default("desc"),
 });
 

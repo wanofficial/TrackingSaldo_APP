@@ -3,7 +3,6 @@ import type { CatalogStatus, FlowType } from "@prisma/client";
 export interface CatalogRecord {
   id: string;
   projectId: string;
-  code: string;
   name: string;
   type: FlowType;
   description: string | null;

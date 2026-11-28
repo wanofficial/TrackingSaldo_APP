@@ -35,17 +35,17 @@ try {
   created.projects.push(otherId);
 
   const income = await request("POST", `/projects/${projectId}/catalogs`, {
-    code: "TRX-IN", name: "Pemasukan Transaksi", type: "INCOME",
+    name: "Pemasukan Transaksi", type: "INCOME",
   });
   const incomeId = income.payload.data.id;
   created.catalogs.push(incomeId);
   const expense = await request("POST", `/projects/${projectId}/catalogs`, {
-    code: "TRX-EX", name: "Pengeluaran Transaksi", type: "EXPENSE",
+    name: "Pengeluaran Transaksi", type: "EXPENSE",
   });
   const expenseId = expense.payload.data.id;
   created.catalogs.push(expenseId);
   const otherCatalog = await request("POST", `/projects/${otherId}/catalogs`, {
-    code: "TRX-OTHER", name: "Katalog Proyek Lain", type: "INCOME",
+    name: "Katalog Proyek Lain", type: "INCOME",
   });
   const otherCatalogId = otherCatalog.payload.data.id;
   created.catalogs.push(otherCatalogId);

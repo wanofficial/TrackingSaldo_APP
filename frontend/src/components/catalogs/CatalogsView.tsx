@@ -45,7 +45,7 @@ import { catalogFormSchema, type CatalogFormValues } from "@/validators/catalog"
 interface FilterState {
   type: FlowType | "";
   status: CatalogStatus | "";
-  sortBy: "code" | "name" | "createdAt" | "status";
+  sortBy: "name" | "createdAt" | "status";
   sortOrder: "asc" | "desc";
 }
 
@@ -67,7 +67,6 @@ function CatalogFormModal({
   } = useForm<CatalogFormValues>({
     resolver: zodResolver(catalogFormSchema),
     defaultValues: {
-      code: catalog?.code ?? "",
       name: catalog?.name ?? "",
       type: catalog?.type ?? "INCOME",
       description: catalog?.description ?? "",
@@ -78,7 +77,6 @@ function CatalogFormModal({
   const busy = isSubmitting || create.isPending || update.isPending;
   const submit = handleSubmit(async (values) => {
     const payload: CatalogInput = {
-      code: values.code,
       name: values.name,
       type: catalog ? catalog.type : values.type,
       description: values.description?.trim() || null,
@@ -101,14 +99,14 @@ function CatalogFormModal({
       className="max-w-xl"
     >
       <form onSubmit={submit} noValidate className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Kode Katalog" required error={errors.code?.message} hint="Contoh: IN-BIAYA">
-            <Input {...register("code")} placeholder="IN-BIAYA" disabled={busy} />
-          </Field>
-          <Field label="Nama Katalog" required error={errors.name?.message}>
-            <Input {...register("name")} placeholder="Nama katalog" disabled={busy} />
-          </Field>
-        </div>
+        <Field
+          label="Nama Katalog"
+          required
+          error={errors.name?.message}
+          hint="Contoh: Pembelian Pasir, Pembelian Semen"
+        >
+          <Input {...register("name")} placeholder="Contoh: Pembelian Pasir" disabled={busy} />
+        </Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field
             label="Jenis"
@@ -239,7 +237,7 @@ export function CatalogsView({ projectId }: { projectId: string }) {
             <Input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Cari kode, nama, atau deskripsi…"
+              placeholder="Cari nama atau deskripsi…"
               className="pl-9"
               aria-label="Cari katalog"
             />
@@ -276,7 +274,6 @@ export function CatalogsView({ projectId }: { projectId: string }) {
           >
             <option value="createdAt">Terbaru dibuat</option>
             <option value="name">Nama katalog</option>
-            <option value="code">Kode katalog</option>
             <option value="status">Status</option>
           </Select>
           <Select
@@ -333,7 +330,6 @@ export function CatalogsView({ projectId }: { projectId: string }) {
                   <tr key={catalog.id} className="transition hover:bg-blush/40">
                     <td className="px-5 py-4">
                       <p className="font-semibold text-ink">{catalog.name}</p>
-                      <p className="mt-0.5 text-[11px] font-medium text-muted">{catalog.code}</p>
                       {catalog.description && (
                         <p className="mt-1 line-clamp-1 max-w-[280px] text-[11px] text-muted/80">
                           {catalog.description}
@@ -406,7 +402,6 @@ export function CatalogsView({ projectId }: { projectId: string }) {
               <div key={catalog.id} className="flex items-center justify-between gap-3 p-4">
                 <div className="min-w-0">
                   <p className="truncate font-semibold text-ink">{catalog.name}</p>
-                  <p className="text-[11px] text-muted">{catalog.code}</p>
                   <p className="mt-1 text-sm font-bold tabular-nums text-ink">
                     {formatCurrency(catalog.summary.totalAmount)}
                   </p>

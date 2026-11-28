@@ -31,9 +31,9 @@ async function addProject(code, name) {
   return response.payload.data.id;
 }
 
-async function addCatalog(projectId, code, name, type) {
-  const response = await request("POST", `/projects/${projectId}/catalogs`, { code, name, type });
-  expect(response.status, 201, `create ${code}`);
+async function addCatalog(projectId, name, type) {
+  const response = await request("POST", `/projects/${projectId}/catalogs`, { name, type });
+  expect(response.status, 201, `create ${name}`);
   created.catalogs.push(response.payload.data.id);
   return response.payload.data.id;
 }
@@ -49,14 +49,14 @@ async function addTransaction(projectId, catalogId, type, date, amount) {
 
 try {
   const projectA = await addProject("SMOKE-P5", "Proyek Laporan A");
-  const incomeA = await addCatalog(projectA, "RPT-IN", "Pemasukan Laporan", "INCOME");
-  const expenseA = await addCatalog(projectA, "RPT-EX", "Pengeluaran Laporan", "EXPENSE");
+  const incomeA = await addCatalog(projectA, "Pemasukan Laporan", "INCOME");
+  const expenseA = await addCatalog(projectA, "Pengeluaran Laporan", "EXPENSE");
   await addTransaction(projectA, incomeA, "INCOME", "2026-01-10", "100000.50");
   await addTransaction(projectA, expenseA, "EXPENSE", "2026-01-20", "20000.00");
   await addTransaction(projectA, incomeA, "INCOME", "2026-03-15", "50000.00");
 
   const projectB = await addProject("SMOKE-P5B", "Proyek Laporan B");
-  const incomeB = await addCatalog(projectB, "RPT-IN-B", "Pemasukan B", "INCOME");
+  const incomeB = await addCatalog(projectB, "Pemasukan B", "INCOME");
   await addTransaction(projectB, incomeB, "INCOME", "2026-02-05", "75000.00");
   expect((await request("PATCH", `/projects/${projectB}/status`, { status: "ARCHIVED" })).status, 200, "archive project B");
 

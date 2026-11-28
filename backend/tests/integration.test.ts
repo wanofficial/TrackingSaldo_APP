@@ -72,11 +72,11 @@ describe("API integration", () => {
     const incomeCatalog = await request(app)
       .post(`/api/projects/${projectId}/catalogs`)
       .set("Cookie", cookie)
-      .send({ code: "TEST-IN", name: "Pemasukan Test", type: "INCOME" });
+      .send({ name: "Pemasukan Test", type: "INCOME" });
     const expenseCatalog = await request(app)
       .post(`/api/projects/${projectId}/catalogs`)
       .set("Cookie", cookie)
-      .send({ code: "TEST-EX", name: "Pengeluaran Test", type: "EXPENSE" });
+      .send({ name: "Pengeluaran Test", type: "EXPENSE" });
     expect(incomeCatalog.status).toBe(201);
     expect(expenseCatalog.status).toBe(201);
 

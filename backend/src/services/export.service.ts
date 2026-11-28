@@ -131,18 +131,17 @@ export const exportService = {
     const catalogSheet = createTable(
       workbook,
       "Per Katalog",
-      ["Kode", "Nama Katalog", "Jenis", "Total", "Transaksi"],
-      [22, 32, 16, 20, 12],
+      ["Nama Katalog", "Jenis", "Total", "Transaksi"],
+      [32, 16, 20, 12],
     );
     for (const row of catalogs) {
       const excelRow = catalogSheet.addRow([
-        row.code,
         row.name,
         row.type === "INCOME" ? "Pemasukan" : "Pengeluaran",
         0,
         row.transactionCount,
       ]);
-      formatMoneyCell(excelRow, 4, row.totalAmount);
+      formatMoneyCell(excelRow, 3, row.totalAmount);
     }
 
     const projectSheet = createTable(

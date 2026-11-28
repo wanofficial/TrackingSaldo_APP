@@ -43,12 +43,12 @@ try {
   created.projects.push(projectId);
 
   const income = await jsonRequest("POST", `/projects/${projectId}/catalogs`, {
-    code: "EXP-IN", name: "Pemasukan Export", type: "INCOME",
+    name: "Pemasukan Export", type: "INCOME",
   });
   const incomeId = income.payload.data.id;
   created.catalogs.push(incomeId);
   const expense = await jsonRequest("POST", `/projects/${projectId}/catalogs`, {
-    code: "EXP-EX", name: "Pengeluaran Export", type: "EXPENSE",
+    name: "Pengeluaran Export", type: "EXPENSE",
   });
   const expenseId = expense.payload.data.id;
   created.catalogs.push(expenseId);
@@ -109,7 +109,7 @@ try {
   expect(monthly.getCell("B4").value, 50000, "third month income");
 
   const catalogSheet = workbook.getWorksheet("Per Katalog");
-  expect(catalogSheet.getCell("D2").value, 150000.5, "largest catalog total");
+  expect(catalogSheet.getCell("C2").value, 150000.5, "largest catalog total");
 
   const transactionSheet = workbook.getWorksheet("Transaksi");
   expect(transactionSheet.rowCount, 4, "transaction rows including header");

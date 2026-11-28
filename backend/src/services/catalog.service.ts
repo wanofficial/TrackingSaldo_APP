@@ -23,7 +23,6 @@ function serialize(catalog: Catalog): CatalogRecord {
   return {
     id: catalog.id,
     projectId: catalog.projectId,
-    code: catalog.code,
     name: catalog.name,
     type: catalog.type,
     description: catalog.description,
@@ -84,19 +83,6 @@ async function requireCatalog(projectId: string, id: string): Promise<Catalog> {
   return catalog;
 }
 
-async function ensureCodeAvailable(projectId: string, code: string, exceptId?: string) {
-  // MySQL's utf8mb4_unicode_ci collation makes equality comparisons case-insensitive.
-  const existing = await prisma.catalog.findFirst({
-    where: {
-      projectId,
-      code: { equals: code },
-      ...(exceptId ? { id: { not: exceptId } } : {}),
-    },
-    select: { id: true },
-  });
-  if (existing) throw conflict("Kode katalog sudah digunakan pada proyek ini.");
-}
-
 async function ensureNameAvailable(
   projectId: string,
   type: "INCOME" | "EXPENSE",
@@ -122,7 +108,6 @@ export const catalogService = {
     const where: Prisma.CatalogWhereInput = { projectId };
     if (filters.search) {
       where.OR = [
-        { code: { contains: filters.search } },
         { name: { contains: filters.search } },
         { description: { contains: filters.search } },
       ];
@@ -162,13 +147,11 @@ export const catalogService = {
 
   async createCatalog(projectId: string, input: CreateCatalogInput): Promise<CatalogWithSummary> {
     await requireProject(projectId, true);
-    await ensureCodeAvailable(projectId, input.code);
     await ensureNameAvailable(projectId, input.type, input.name);
 
     const catalog = await prisma.catalog.create({
       data: {
         projectId,
-        code: input.code,
         name: input.name,
         type: input.type,
         description: input.description ?? null,
@@ -186,13 +169,11 @@ export const catalogService = {
     await requireProject(projectId, true);
     const existing = await requireCatalog(projectId, id);
 
-    if (input.code) await ensureCodeAvailable(projectId, input.code, id);
     if (input.name) await ensureNameAvailable(projectId, existing.type, input.name, id);
 
     const catalog = await prisma.catalog.update({
       where: { id },
       data: {
-        ...(input.code !== undefined ? { code: input.code } : {}),
         ...(input.name !== undefined ? { name: input.name } : {}),
         ...(input.description !== undefined ? { description: input.description ?? null } : {}),
         ...(input.status !== undefined ? { status: input.status } : {}),

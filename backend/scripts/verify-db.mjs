@@ -23,10 +23,10 @@ try {
       data: { code: id('chk-pb'), name: 'Constraint check B' },
     })
     const incomeCatalog = await tx.catalog.create({
-      data: { projectId: projectA.id, code: id('chk-in'), name: 'Income', type: 'INCOME' },
+      data: { projectId: projectA.id, name: 'Income', type: 'INCOME' },
     })
     const expenseCatalog = await tx.catalog.create({
-      data: { projectId: projectA.id, code: id('chk-ex'), name: 'Expense', type: 'EXPENSE' },
+      data: { projectId: projectA.id, name: 'Expense', type: 'EXPENSE' },
     })
 
     const valid = await tx.transaction.create({

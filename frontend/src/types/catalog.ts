@@ -6,7 +6,6 @@ export type CatalogStatus = "ACTIVE" | "INACTIVE";
 export interface Catalog {
   id: string;
   projectId: string;
-  code: string;
   name: string;
   type: FlowType;
   description: string | null;
@@ -25,7 +24,6 @@ export interface CatalogWithSummary extends Catalog {
 }
 
 export interface CatalogInput {
-  code: string;
   name: string;
   type: FlowType;
   description?: string | null;
@@ -38,7 +36,7 @@ export interface CatalogListParams {
   search?: string;
   type?: FlowType;
   status?: CatalogStatus;
-  sortBy?: "code" | "name" | "createdAt" | "status";
+  sortBy?: "name" | "createdAt" | "status";
   sortOrder?: "asc" | "desc";
 }
 

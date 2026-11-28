@@ -11,7 +11,6 @@ export interface MonthlyReportPoint extends ReportTotals {
 
 export interface CatalogReportRow {
   catalogId: string;
-  code: string;
   name: string;
   type: "INCOME" | "EXPENSE";
   totalAmount: string;

@@ -5,6 +5,7 @@ import { reportFilterSchema } from "../validators/report.validator";
 
 export const reportRoutes = Router();
 
+reportRoutes.get("/export", validate(reportFilterSchema, "query"), reportController.export);
 reportRoutes.get("/summary", validate(reportFilterSchema, "query"), reportController.summary);
 reportRoutes.get("/monthly", validate(reportFilterSchema, "query"), reportController.monthly);
 reportRoutes.get("/by-catalog", validate(reportFilterSchema, "query"), reportController.byCatalog);

@@ -1,4 +1,4 @@
-import { apiFetch, toQueryString } from "@/lib/api";
+import { apiFetch, apiFetchBlob, toQueryString } from "@/lib/api";
 import type {
   CatalogReportRow,
   MonthlyReportPoint,
@@ -26,5 +26,9 @@ export const reportService = {
   async byProject(filters: ReportFilters): Promise<ProjectReportRow[]> {
     const response = await apiFetch<ProjectReportRow[]>(`/reports/by-project${toQueryString(filters)}`);
     return response.data;
+  },
+
+  async excel(filters: ReportFilters): Promise<{ blob: Blob; filename?: string }> {
+    return apiFetchBlob(`/reports/export${toQueryString(filters)}`);
   },
 };

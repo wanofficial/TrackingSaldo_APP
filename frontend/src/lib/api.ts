@@ -44,6 +44,33 @@ export async function apiFetch<T>(
   return payload;
 }
 
+export async function apiFetchBlob(
+  path: string,
+): Promise<{ blob: Blob; filename?: string }> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      credentials: "include",
+      cache: "no-store",
+    });
+  } catch {
+    throw new ApiError("Tidak dapat terhubung ke server. Coba lagi nanti.", 0);
+  }
+
+  if (!response.ok) {
+    const payload = (await response.json().catch(() => null)) as ApiEnvelope<unknown> | null;
+    throw new ApiError(
+      payload?.error?.message ?? "Gagal mengunduh berkas.",
+      response.status,
+      payload?.error?.details,
+    );
+  }
+
+  const disposition = response.headers.get("content-disposition");
+  const filename = disposition?.match(/filename="?([^";]+)"?/i)?.[1];
+  return { blob: await response.blob(), filename };
+}
+
 export function toQueryString(params: object): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {

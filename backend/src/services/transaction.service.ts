@@ -17,6 +17,7 @@ import type {
 } from "../validators/transaction.validator";
 
 const ZERO = new Prisma.Decimal(0);
+const EXPORT_MAX_ROWS = 50_000;
 
 type TransactionWithRelations = Prisma.TransactionGetPayload<{
   include: {
@@ -125,6 +126,20 @@ export const transactionService = {
         summary: totalsFrom(groups),
       },
     };
+  },
+
+  /** Unpaginated rows for Excel export, capped to protect memory. */
+  async exportRows(filters: ListTransactionsQuery): Promise<TransactionWithNames[]> {
+    const rows = await prisma.transaction.findMany({
+      where: buildTransactionWhere(filters),
+      orderBy: [{ transactionDate: "desc" }, { createdAt: "desc" }],
+      take: EXPORT_MAX_ROWS,
+      include: {
+        project: { select: { name: true } },
+        catalog: { select: { name: true } },
+      },
+    });
+    return rows.map(serialize);
   },
 
   async getTransaction(id: string): Promise<TransactionWithNames> {

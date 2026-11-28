@@ -4,12 +4,14 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   CircleDollarSign,
+  Download,
   ReceiptText,
   RotateCcw,
 } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
+import { toast } from "sonner";
 import { flowTypeLabels, flowTypeStyles } from "@/constants/transaction";
 import { useProjects } from "@/hooks/useProjects";
 import {
@@ -18,7 +20,9 @@ import {
   useProjectReport,
   useReportSummary,
 } from "@/hooks/useReports";
+import { downloadBlob } from "@/lib/download";
 import { formatDecimal, formatMonth } from "@/lib/format";
+import { reportService } from "@/services/report.service";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -58,6 +62,7 @@ export function ReportsView() {
   const [type, setType] = useState<FlowType | "">("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const [exporting, setExporting] = useState(false);
 
   const invalidRange = Boolean(from && to && to < from);
   const filters = useMemo<ReportFilters>(
@@ -88,6 +93,19 @@ export function ReportsView() {
     void monthly.refetch();
     void catalog.refetch();
     void project.refetch();
+  };
+
+  const exportExcel = async () => {
+    setExporting(true);
+    try {
+      const { blob, filename } = await reportService.excel(filters);
+      downloadBlob(blob, filename ?? "tracking-saldo-report.xlsx");
+      toast.success("Laporan Excel berhasil diunduh.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Gagal mengunduh laporan.");
+    } finally {
+      setExporting(false);
+    }
   };
 
   const failed = [summary, monthly, catalog, project].find((query) => query.isError);
@@ -149,16 +167,22 @@ export function ReportsView() {
             onChange={(event) => setTo(event.target.value)}
             aria-label="Tanggal akhir"
           />
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={resetFilters}
-            className="justify-self-start md:mb-0.5"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            Reset
-          </Button>
+          <div className="flex flex-wrap items-center gap-2 md:mb-0.5">
+            <Button type="button" variant="ghost" size="sm" onClick={resetFilters}>
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reset
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => void exportExcel()}
+              loading={exporting}
+              disabled={invalidRange}
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export Excel
+            </Button>
+          </div>
         </div>
       </Card>
 

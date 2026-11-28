@@ -130,6 +130,14 @@ Recharts components live in `frontend/src/components/charts/`: monthly income/ex
 
 Verification: frontend `build`, runtime `/dashboard` → 200, root path contains the Next 16 `NEXT_REDIRECT;replace;/dashboard;307` payload, and API checks confirmed decimal totals `15000.25`/`4000.00`, 2 monthly buckets, and the 5-item recent list query. Test data was removed.
 
+## Phase 7 status (completed)
+
+`GET /api/reports/export` streams an `.xlsx` workbook using the same validated `ReportFilters` as the report API. Sheets: `Ringkasan` (filter metadata + totals), `Bulanan`, `Per Katalog`, `Per Proyek`, and `Transaksi` (filtered row-level detail, signed amounts so `SUM` yields the balance). Transaction rows are capped at 50,000. Decimal strings remain the source of truth; numeric Excel cells are produced only at write time with `#,##0.00` formatting.
+
+Frontend `/reports` has an **Export Excel** button that downloads the blob with the server-provided filename, shows loading/success/error toasts, and is disabled for an invalid date range.
+
+Verification: backend `typecheck`/`build`, `npm run smoke:export` (downloads the workbook, reads it back with ExcelJS, checks all five sheets, totals `150000.50`/`20000.00`/`130000.50`, zero-month bucket, signed transaction total, and 400 on invalid range), frontend `build`, and runtime export response 200 with the XLSX content type. Test data was removed.
+
 ## Roadmap
 
 1. ✅ Project initialization, database, schema, migration, verified constraints
@@ -138,7 +146,7 @@ Verification: frontend `build`, runtime `/dashboard` → 200, root path contains
 4. ✅ Transactions with dynamic catalog filtering, pagination, attachments (feature-flagged)
 5. ✅ Decimal-safe financial aggregation and report filters
 6. ✅ Dashboard with real data and Recharts
-7. Reports and filtered Excel export
+7. ✅ Reports and filtered Excel export
 8. Single-admin authentication and API hardening
 9. Tests and deployment (frontend Vercel, backend Render, managed MySQL-compatible DB)
 

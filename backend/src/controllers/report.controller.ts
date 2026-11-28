@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import { sendSuccess } from "../utils/api-response";
+import { exportService } from "../services/export.service";
 import { reportService } from "../services/report.service";
 import type { ReportFilters } from "../validators/report.validator";
 
@@ -18,5 +19,9 @@ export const reportController = {
 
   async byProject(_req: Request, res: Response) {
     sendSuccess(res, await reportService.byProject(res.locals.query as ReportFilters));
+  },
+
+  async export(_req: Request, res: Response) {
+    await exportService.streamWorkbook(res, res.locals.query as ReportFilters);
   },
 };

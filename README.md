@@ -2,7 +2,7 @@
 
 Project-based financial management system: projects → income/expense transactions (optional project-specific catalogs) → real-time reports and Excel/PDF export.
 
-**Stack:** Next.js (App Router, TypeScript, Tailwind, Recharts) · Express (TypeScript, Zod, Prisma) · PostgreSQL (Netlify Database in production). The previous local MySQL database and migrations are retained under `backend/legacy/mysql` for optional data transfer.
+**Stack:** Next.js (App Router, TypeScript, Tailwind, Recharts) · Express (TypeScript, Zod, Prisma) · PostgreSQL (Netlify Database in production). Vercel Services route the frontend and API from one project. The previous local MySQL database and migrations are retained under `backend/legacy/mysql` for optional data transfer.
 
 ## Phase 1 status (historical)
 
@@ -82,7 +82,7 @@ npx prisma migrate status
 
 ## Environment variables
 
-`backend/.env` is gitignored. Local development uses a PostgreSQL `DATABASE_URL`; Netlify Database supplies `NETLIFY_DB_URL` to the hosted app. The one-time migration script separately requires `MYSQL_SOURCE_URL` and `POSTGRES_TARGET_URL`. Never put database credentials in frontend code or chat.
+`backend/.env` is gitignored. Local development uses a PostgreSQL `DATABASE_URL`; set the Netlify Database connection string as `DATABASE_URL` in Vercel for the hosted API. The one-time migration script separately requires `MYSQL_SOURCE_URL` and `POSTGRES_TARGET_URL`. Never put database credentials in frontend code or chat.
 
 ## Financial rules
 
@@ -166,7 +166,7 @@ Verification: backend `typecheck`/`build`, `npm run smoke:auth` (public health 2
 
 Backend tests use Vitest (`npm test`): unit tests cover `buildTransactionWhere`, Zod schemas (including the optional catalog field), and P2002 error serialization; the Supertest suite covers public health, protected 401s, generic auth failures, secure cookie login, full CRUD + decimal totals, invalid filters, XLSX/PDF export, logout invalidation, duplicate keys, merged date validation, archived-project rules, zero-filled monthly buckets, deterministic pagination, export filter validation, optional-catalog create/update/clear, and multipart/attachment clearing. Tests run against a separate `tracking_saldo_test` database (`npm run db:test` prepares it), leaving development data untouched. 30 tests pass.
 
-Production preparation is documented in `DEPLOYMENT.md`: Vercel frontend, Netlify Functions API, Netlify PostgreSQL, optional guarded MySQL data copy, and required environment variables. A local production-like run confirmed `HttpOnly; Secure; SameSite=None` and `Cache-Control: no-store`. The browser calls same-origin `/api/*`; a Next.js rewrite proxies those requests to `API_UPSTREAM_URL`.
+Production preparation is documented in `DEPLOYMENT.md`: Vercel Services for Next.js and Express, Netlify PostgreSQL, optional guarded MySQL data copy, and required environment variables. The browser calls same-origin `/api/*`; Vercel routes those requests to the Express service.
 
 Verification: backend `npm test` (30 passed), `typecheck`, `build`, `db:verify` (nullable catalog accepted, cross-project/wrong-type still rejected); frontend `build`, `lint`; runtime `/login`, `/dashboard`, `/reports`, `/projects`, `/transactions` → 200; API health → 200. No credentials are stored in the repository.
 
@@ -180,10 +180,10 @@ Verification: backend `npm test` (30 passed), `typecheck`, `build`, `db:verify` 
 6. ✅ Dashboard with real data and Recharts
 7. ✅ Reports and filtered Excel export
 8. ✅ Single-admin authentication and API hardening
-9. ✅ Tests and deployment preparation (frontend Vercel, backend Netlify Functions, PostgreSQL)
+9. ✅ Tests and deployment preparation (Vercel Services, PostgreSQL)
 
 ## Known items to resolve before production
 
 - `npm audit` reports advisories in Prisma 6 CLI dependencies and ExcelJS/uuid that require major upgrades (Prisma 7 / ExcelJS 3). Address deliberately in Phase 9 with compatibility testing rather than forcing a breaking change now.
 - Attachments use local storage in development only. Production upload requires object storage; otherwise `ALLOW_ATTACHMENTS=false` and the feature is documented as unavailable.
-- Netlify Free uses a limited monthly credit allocation; verify current database and function usage and keep a separate backup. Actual deployment still requires connecting the repository to Vercel and Netlify.
+- Netlify Database uses limited plan credits; verify usage and keep a separate backup. Actual deployment still requires connecting the repository and database in Vercel/Netlify accounts.

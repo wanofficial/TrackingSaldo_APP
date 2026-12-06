@@ -1,10 +1,12 @@
 import type { NextConfig } from "next";
 
-// Server-only: the browser always calls same-origin /api/* and Next proxies there.
+// Local development proxies to Express; Vercel Services routes /api/* directly.
 const apiUpstream = (process.env.API_UPSTREAM_URL ?? "http://localhost:4000/api").replace(/\/$/, "");
 
 const nextConfig: NextConfig = {
   async rewrites() {
+    if (process.env.VERCEL === "1") return [];
+
     return [
       {
         source: "/api/:path*",

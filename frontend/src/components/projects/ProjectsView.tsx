@@ -2,7 +2,7 @@
 
 import { Archive, Eye, FolderPlus, FolderTree, Pencil, RotateCcw, Search, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import {
   useDeleteProject,
@@ -10,11 +10,12 @@ import {
   useProjectStatus,
 } from "@/hooks/useProjects";
 import { useDebounce } from "@/hooks/useDebounce";
+import { useListPage } from "@/hooks/useListPage";
 import { projectStatusLabels, projectStatusOptions, projectStatusStyles } from "@/constants/project";
 import { formatCurrency, formatDate } from "@/lib/format";
 import type { ProjectStatus, ProjectWithSummary } from "@/types/project";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { buttonClassName } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/ui/feedback";
 import { Input, Select } from "@/components/ui/form";
@@ -28,14 +29,14 @@ export function ProjectsView() {
   const [status, setStatus] = useState<ProjectStatus | "">("");
   const [sortBy, setSortBy] = useState<"code" | "name" | "createdAt" | "status">("createdAt");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
-  const [page, setPage] = useState(1);
   const [pendingDelete, setPendingDelete] = useState<ProjectWithSummary | null>(null);
   const [pendingStatus, setPendingStatus] = useState<{
     project: ProjectWithSummary;
     status: ProjectStatus;
   } | null>(null);
 
-  useEffect(() => setPage(1), [debouncedSearch, status, sortBy, sortOrder]);
+  const filterKey = `${debouncedSearch}|${status}|${sortBy}|${sortOrder}`;
+  const { page, setPage, clampTo } = useListPage(filterKey);
 
   const query = useProjects({
     page,
@@ -52,7 +53,7 @@ export function ProjectsView() {
   const meta = query.data?.meta;
 
   const confirmDelete = () => {
-    if (!pendingDelete) return;
+    if (!pendingDelete || pendingDelete.status === "ARCHIVED") return;
     const id = pendingDelete.id;
     remove.mutate(id, {
       onSuccess: () => setPendingDelete(null),
@@ -62,7 +63,7 @@ export function ProjectsView() {
 
   const confirmStatus = () => {
     if (!pendingStatus) return;
-    const { project, status: nextStatus } = pendingStatus;
+    const nextStatus = pendingStatus.status;
     setProjectStatus.mutate(nextStatus, {
       onSuccess: () => setPendingStatus(null),
       onError: (error) => toast.error(error.message),
@@ -148,8 +149,8 @@ export function ProjectsView() {
               : "Mulai dengan membuat proyek pertama Anda, lalu tambahkan katalog pemasukan dan pengeluaran."
           }
           action={
-            <Link href="/projects/new">
-              <Button size="sm">Buat proyek</Button>
+            <Link href="/projects/new" className={buttonClassName({ size: "sm" })}>
+              Buat proyek
             </Link>
           }
         />
@@ -213,13 +214,15 @@ export function ProjectsView() {
                         >
                           <FolderTree className="h-4 w-4" />
                         </Link>
-                        <Link
-                          href={`/projects/${project.id}/edit`}
-                          className="rounded-lg p-2 text-muted transition hover:bg-blush hover:text-primary-deep"
-                          aria-label={`Ubah ${project.name}`}
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </Link>
+                        {project.status !== "ARCHIVED" && (
+                          <Link
+                            href={`/projects/${project.id}/edit`}
+                            className="rounded-lg p-2 text-muted transition hover:bg-blush hover:text-primary-deep"
+                            aria-label={`Ubah ${project.name}`}
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </Link>
+                        )}
                         <button
                           type="button"
                           onClick={() =>
@@ -240,7 +243,8 @@ export function ProjectsView() {
                         <button
                           type="button"
                           onClick={() => setPendingDelete(project)}
-                          className="rounded-lg p-2 text-muted transition hover:bg-[#fdecef] hover:text-expense"
+                          disabled={project.status === "ARCHIVED"}
+                          className="rounded-lg p-2 text-muted transition hover:bg-[#fdecef] hover:text-expense disabled:cursor-not-allowed disabled:opacity-40"
                           aria-label={`Hapus ${project.name}`}
                         >
                           <Trash2 className="h-4 w-4" />
@@ -274,7 +278,11 @@ export function ProjectsView() {
             ))}
           </div>
           <div className="border-t border-border-pink">
-            <Pagination page={page} totalPages={meta?.totalPages ?? 1} onPageChange={setPage} />
+            <Pagination
+              page={clampTo(meta?.totalPages)}
+              totalPages={Math.max(meta?.totalPages ?? 1, 1)}
+              onPageChange={setPage}
+            />
           </div>
         </Card>
       )}

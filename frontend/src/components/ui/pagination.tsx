@@ -13,8 +13,9 @@ export function Pagination({
   if (totalPages <= 1) return null;
 
   const pages: number[] = [];
-  const start = Math.max(1, Math.min(page - 2, totalPages - 4));
-  const end = Math.min(totalPages, start + 4);
+  const windowSize = 5;
+  const start = Math.max(1, Math.min(page - 2, Math.max(1, totalPages - windowSize + 1)));
+  const end = Math.min(totalPages, start + windowSize - 1);
   for (let index = start; index <= end; index += 1) pages.push(index);
 
   return (

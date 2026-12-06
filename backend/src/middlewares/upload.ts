@@ -15,7 +15,9 @@ const allowedMimeTypes = new Set([
 const allowedExtensions = new Set([".jpg", ".jpeg", ".png", ".webp", ".pdf"]);
 
 export const uploadDirectory = path.resolve(env.UPLOAD_DIR);
-fs.mkdirSync(uploadDirectory, { recursive: true });
+if (env.ALLOW_ATTACHMENTS) {
+  fs.mkdirSync(uploadDirectory, { recursive: true });
+}
 
 const storage = multer.diskStorage({
   destination: (_req, _file, callback) => callback(null, uploadDirectory),
@@ -38,7 +40,11 @@ const multerUpload = multer({
   },
 });
 
-/** Attachment upload is feature-flagged; disabled by default for local/dev safety. */
+/**
+ * Attachment storage is feature-flagged (disabled by default for local/dev safety),
+ * but multipart fields must be parsed in both modes so the request contract does
+ * not change with the flag. With the flag off, any file part is rejected.
+ */
 export const uploadAttachment: RequestHandler = env.ALLOW_ATTACHMENTS
   ? multerUpload.single("attachment")
-  : (_req, _res, next) => next();
+  : multer().none();

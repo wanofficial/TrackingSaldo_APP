@@ -8,10 +8,15 @@ import { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { projectStatusLabels, projectStatusOptions } from "@/constants/project";
-import { useCreateProject, useProject, useUpdateProject } from "@/hooks/useProjects";
-import { Button } from "@/components/ui/button";
+import {
+  useCreateProject,
+  useProject,
+  useProjectStatus,
+  useUpdateProject,
+} from "@/hooks/useProjects";
+import { Button, buttonClassName } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { ErrorState, LoadingState } from "@/components/ui/feedback";
+import { EmptyState, ErrorState, LoadingState } from "@/components/ui/feedback";
 import { Field, Input, Select, Textarea } from "@/components/ui/form";
 import { PageHeader } from "@/components/ui/page-header";
 import { projectFormSchema, type ProjectFormValues } from "@/validators/project";
@@ -21,12 +26,13 @@ export function ProjectForm({ id }: { id?: string }) {
   const query = useProject(id);
   const create = useCreateProject();
   const update = useUpdateProject(id ?? "");
+  const statusMutation = useProjectStatus(id ?? "");
 
   const {
     register,
     handleSubmit,
     reset,
-    formState: { errors, isSubmitting },
+    formState: { errors, isSubmitting, isDirty },
   } = useForm<ProjectFormValues>({
     resolver: zodResolver(projectFormSchema),
     defaultValues: {
@@ -40,7 +46,8 @@ export function ProjectForm({ id }: { id?: string }) {
   });
 
   useEffect(() => {
-    if (!query.data) return;
+    // Do not discard unsaved edits when an unrelated mutation refetches the project.
+    if (!query.data || isDirty) return;
     reset({
       code: query.data.code,
       name: query.data.name,
@@ -49,11 +56,37 @@ export function ProjectForm({ id }: { id?: string }) {
       endDate: query.data.endDate ?? "",
       status: query.data.status,
     });
-  }, [query.data, reset]);
+  }, [query.data, reset, isDirty]);
 
   if (id && query.isPending) return <LoadingState label="Memuat proyek…" />;
   if (id && query.isError) {
     return <ErrorState message={query.error.message} onRetry={() => query.refetch()} />;
+  }
+
+  if (id && query.data?.status === "ARCHIVED") {
+    return (
+      <>
+        <PageHeader eyebrow="Financial Management" title="Ubah Proyek" description="Proyek arsip bersifat read-only." />
+        <EmptyState
+          title="Proyek diarsipkan"
+          description="Aktifkan kembali proyek ini untuk mengubah datanya."
+          action={
+            <Button
+              size="sm"
+              loading={statusMutation.isPending}
+              onClick={() => {
+                statusMutation.mutate("ACTIVE", {
+                  onSuccess: () => query.refetch(),
+                  onError: (error) => toast.error(error.message),
+                });
+              }}
+            >
+              Aktifkan kembali
+            </Button>
+          }
+        />
+      </>
+    );
   }
 
   const submit = handleSubmit(async (values) => {
@@ -83,11 +116,12 @@ export function ProjectForm({ id }: { id?: string }) {
         title={id ? "Ubah Proyek" : "Tambah Proyek"}
         description="Kode proyek harus unik. Setiap proyek akan memiliki katalog pemasukan dan pengeluaran tersendiri."
         actions={
-          <Link href="/projects">
-            <Button variant="outline" size="sm">
-              <ArrowLeft className="h-4 w-4" />
-              Kembali
-            </Button>
+          <Link
+            href="/projects"
+            className={buttonClassName({ variant: "outline", size: "sm" })}
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Kembali
           </Link>
         }
       />
@@ -147,10 +181,8 @@ export function ProjectForm({ id }: { id?: string }) {
         </Card>
 
         <div className="mt-5 flex justify-end gap-2">
-          <Link href="/projects">
-            <Button type="button" variant="ghost" disabled={busy}>
-              Batal
-            </Button>
+          <Link href="/projects" className={buttonClassName({ variant: "ghost" })}>
+            Batal
           </Link>
           <Button type="submit" loading={busy}>
             <Save className="h-4 w-4" />

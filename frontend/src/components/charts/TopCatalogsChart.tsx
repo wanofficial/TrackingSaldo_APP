@@ -18,7 +18,12 @@ function shortLabel(name: string): string {
 }
 
 export function TopCatalogsChart({ rows }: { rows: CatalogReportRow[] }) {
-  const data = rows.slice(0, 5).map((row) => ({
+  // The UI promises the largest catalogs, so sort here instead of trusting the API order.
+  const data = [...rows]
+    .sort((a, b) => Math.abs(Number(b.totalAmount)) - Math.abs(Number(a.totalAmount)))
+    .slice(0, 5)
+    .map((row) => ({
+    catalogId: row.catalogId,
     name: shortLabel(row.name),
     fullName: row.name,
     amount: chartAmount(row.totalAmount),
@@ -57,7 +62,7 @@ export function TopCatalogsChart({ rows }: { rows: CatalogReportRow[] }) {
           />
           <Bar dataKey="amount" name="Total" radius={[0, 8, 8, 0]}>
             {data.map((entry) => (
-              <Cell key={entry.name} fill={entry.fill} />
+              <Cell key={entry.catalogId} fill={entry.fill} />
             ))}
           </Bar>
         </BarChart>

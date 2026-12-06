@@ -8,19 +8,21 @@ import {
   RotateCcw,
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { FlowCompositionChart } from "@/components/charts/FlowCompositionChart";
 import { MonthlyTrendChart } from "@/components/charts/MonthlyTrendChart";
 import { TopCatalogsChart } from "@/components/charts/TopCatalogsChart";
+import { RomanticMotivationCard } from "@/components/dashboard/RomanticMotivationCard";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClassName } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState, ErrorState, LoadingState, TableSkeleton } from "@/components/ui/feedback";
 import { Select } from "@/components/ui/form";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatCard } from "@/components/ui/stat-card";
 import { flowTypeLabels, flowTypeStyles } from "@/constants/transaction";
+import { useTodayIso } from "@/hooks/useClientTime";
 import { useProjects } from "@/hooks/useProjects";
 import {
   useCatalogReport,
@@ -64,10 +66,7 @@ function DashboardPanel({
 export function DashboardView() {
   const [period, setPeriod] = useState<Period>("year");
   const [projectFilter, setProjectFilter] = useState("");
-  const [today, setToday] = useState("");
-
-  // Set on the client to avoid a build-time date leaking into prerendered HTML.
-  useEffect(() => setToday(new Date().toISOString().slice(0, 10)), []);
+  const today = useTodayIso();
 
   const bounds = useMemo(() => {
     if (period === "all") return { from: undefined, to: undefined };
@@ -122,8 +121,14 @@ export function DashboardView() {
   };
 
   const failed = [summary, monthly, catalog, projectReport, recent].find((query) => query.isError);
-  const projects = projectsQuery.data?.items ?? [];
   const totals = summary.data;
+  const statsPending = summary.isPending || summary.isError;
+  const money = (value?: string) =>
+    statsPending ? "—" : rupiah(value ?? "0");
+  const transactionCount = statsPending
+    ? "—"
+    : (totals?.transactionCount ?? 0).toLocaleString("id-ID");
+  const projects = projectsQuery.data?.items ?? [];
   const months = monthly.data ?? [];
   const catalogs = catalog.data ?? [];
   const projectRows = projectReport.data ?? [];
@@ -136,13 +141,13 @@ export function DashboardView() {
         title="Dashboard"
         description="Ringkasan keuangan proyek secara real-time. Seluruh angka dihitung ulang dari transaksi, bukan saldo tersimpan."
         actions={
-          <Link href="/reports">
-            <Button variant="outline" size="sm">
-              Buka Laporan
-            </Button>
+          <Link href="/reports" className={buttonClassName({ variant: "outline", size: "sm" })}>
+            Buka Laporan
           </Link>
         }
       />
+
+      <RomanticMotivationCard />
 
       <Card className="mb-5 p-4">
         <div className="grid gap-3 md:grid-cols-[200px_minmax(200px,1fr)_auto] md:items-end">
@@ -181,28 +186,28 @@ export function DashboardView() {
           <div className="mb-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard
               label="Total Pemasukan"
-              value={rupiah(totals?.totalIncome ?? "0")}
+              value={money(totals?.totalIncome)}
               icon={ArrowUpRight}
               tone="income"
               hint="Sesuai periode aktif"
             />
             <StatCard
               label="Total Pengeluaran"
-              value={rupiah(totals?.totalExpense ?? "0")}
+              value={money(totals?.totalExpense)}
               icon={ArrowDownRight}
               tone="expense"
               hint="Sesuai periode aktif"
             />
             <StatCard
               label="Saldo"
-              value={rupiah(totals?.balance ?? "0")}
+              value={money(totals?.balance)}
               icon={CircleDollarSign}
               tone="balance"
               hint="Pemasukan dikurangi pengeluaran"
             />
             <StatCard
               label="Transaksi"
-              value={(totals?.transactionCount ?? 0).toLocaleString("id-ID")}
+              value={transactionCount}
               icon={FileClock}
               tone="muted"
               hint="Jumlah catatan pada periode ini"
@@ -211,7 +216,10 @@ export function DashboardView() {
 
           {failed && (
             <div className="mb-5">
-              <ErrorState message={failed.error.message} onRetry={refetchAll} />
+              <ErrorState
+                message={failed.isError ? failed.error.message : "Data gagal dimuat."}
+                onRetry={refetchAll}
+              />
             </div>
           )}
 
@@ -221,7 +229,9 @@ export function DashboardView() {
               title="Tren Pemasukan & Pengeluaran"
               description="Perbandingan arus kas per bulan pada periode yang dipilih."
             >
-              {monthly.isPending ? (
+              {monthly.isError ? (
+                <ErrorState message={monthly.error.message} onRetry={() => monthly.refetch()} />
+              ) : monthly.isPending ? (
                 <TableSkeleton rows={5} />
               ) : months.length === 0 ? (
                 <EmptyState
@@ -237,7 +247,9 @@ export function DashboardView() {
               title="Komposisi Arus Kas"
               description="Porsi pemasukan terhadap pengeluaran."
             >
-              {summary.isPending ? (
+              {summary.isError ? (
+                <ErrorState message={summary.error.message} onRetry={() => summary.refetch()} />
+              ) : summary.isPending ? (
                 <TableSkeleton rows={4} />
               ) : (totals?.transactionCount ?? 0) === 0 ? (
                 <EmptyState
@@ -253,7 +265,9 @@ export function DashboardView() {
               title="5 Katalog Terbesar"
               description="Katalog dengan total transaksi tertinggi pada periode ini."
             >
-              {catalog.isPending ? (
+              {catalog.isError ? (
+                <ErrorState message={catalog.error.message} onRetry={() => catalog.refetch()} />
+              ) : catalog.isPending ? (
                 <TableSkeleton rows={5} />
               ) : catalogs.length === 0 ? (
                 <EmptyState
@@ -270,15 +284,17 @@ export function DashboardView() {
               title="Transaksi Terbaru"
               description="Lima transaksi terakhir sesuai filter proyek dan periode."
             >
-              {recent.isPending ? (
+              {recent.isError ? (
+                <ErrorState message={recent.error.message} onRetry={() => recent.refetch()} />
+              ) : recent.isPending ? (
                 <TableSkeleton rows={5} />
               ) : recentTransactions.length === 0 ? (
                 <EmptyState
                   title="Belum ada transaksi terbaru"
                   description="Transaksi yang dicatat akan tampil di sini."
                   action={
-                    <Link href="/transactions">
-                      <Button size="sm">Tambah Transaksi</Button>
+                    <Link href="/transactions" className={buttonClassName({ size: "sm" })}>
+                      Tambah Transaksi
                     </Link>
                   }
                 />
@@ -304,7 +320,8 @@ export function DashboardView() {
                               {transaction.description}
                             </p>
                             <p className="mt-0.5 text-[11px] text-muted">
-                              {transaction.projectName} · {transaction.catalogName}
+                              {transaction.projectName}
+                              {transaction.catalogName ? ` · ${transaction.catalogName}` : ""}
                             </p>
                           </td>
                           <td className="px-4 py-3">

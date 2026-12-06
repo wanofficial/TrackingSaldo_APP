@@ -11,13 +11,15 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
+import Image from "next/image";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { flowTypeLabels, flowTypeStyles } from "@/constants/transaction";
 import { useCatalogs } from "@/hooks/useCatalogs";
+import { useListPage } from "@/hooks/useListPage";
 import { useProjects } from "@/hooks/useProjects";
 import {
   useCreateTransaction,
@@ -31,7 +33,8 @@ import type { FlowType } from "@/types/catalog";
 import type { ProjectWithSummary } from "@/types/project";
 import type { TransactionInput, TransactionWithNames } from "@/types/transaction";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClassName } from "@/components/ui/button";
+import { CatalogSelect } from "@/components/ui/catalog-select";
 import { Card } from "@/components/ui/card";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/ui/feedback";
 import { Field, Input, Select, Textarea } from "@/components/ui/form";
@@ -42,6 +45,10 @@ import { StatCard } from "@/components/ui/stat-card";
 import { transactionFormSchema, type TransactionFormValues } from "@/validators/transaction";
 
 const attachmentsEnabled = process.env.NEXT_PUBLIC_ALLOW_ATTACHMENTS === "true";
+
+function isImageFileName(name: string | null | undefined): boolean {
+  return Boolean(name && /\.(jpe?g|png|webp)$/i.test(name));
+}
 
 interface FilterState {
   projectId: string;
@@ -69,7 +76,7 @@ function TransactionFormModal({
   const {
     register,
     handleSubmit,
-    watch,
+    control,
     setValue,
     getValues,
     formState: { errors, isSubmitting },
@@ -83,31 +90,77 @@ function TransactionFormModal({
       amount: transaction?.amount ?? "",
       description: transaction?.description ?? "",
       attachment: null,
+      clearAttachment: false,
     },
   });
 
-  const projectId = watch("projectId");
-  const type = watch("type");
-  const catalogId = watch("catalogId");
+  const projectId = useWatch({ control, name: "projectId" });
+  const type = useWatch({ control, name: "type" });
+  const catalogId = useWatch({ control, name: "catalogId" });
+  const clearAttachment = useWatch({ control, name: "clearAttachment" });
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const previewUrlRef = useRef<string | null>(null);
   const catalogQuery = useCatalogs(projectId, { type, status: "ACTIVE", limit: 100 });
-  const initialContext = useRef({
-    projectId: transaction?.projectId ?? initialProjectId,
-    type: transaction?.type ?? "INCOME",
-  });
+  const previousContext = useRef({ projectId, type });
+
+  useEffect(
+    () => () => {
+      if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+    },
+    [],
+  );
+
+  const handleAttachmentChange = (file: File | null) => {
+    setValue("attachment", file);
+    if (file) setValue("clearAttachment", false);
+
+    if (previewUrlRef.current) {
+      URL.revokeObjectURL(previewUrlRef.current);
+      previewUrlRef.current = null;
+    }
+    if (file && file.type.startsWith("image/")) {
+      const url = URL.createObjectURL(file);
+      previewUrlRef.current = url;
+      setPreviewUrl(url);
+    } else {
+      setPreviewUrl(null);
+    }
+  };
+
+  const savedPreviewUrl =
+    transaction?.hasAttachment && !clearAttachment && isImageFileName(transaction.attachmentPath)
+      ? transactionService.attachmentUrl(transaction.id)
+      : null;
+  const previewSrc = previewUrl ?? savedPreviewUrl;
 
   useEffect(() => {
-    if (projectId !== initialContext.current.projectId || type !== initialContext.current.type) {
+    // Clear the catalog on EVERY project/type change, including A -> B -> A.
+    if (
+      previousContext.current.projectId !== projectId ||
+      previousContext.current.type !== type
+    ) {
       setValue("catalogId", "");
     }
+    previousContext.current = { projectId, type };
   }, [projectId, type, setValue]);
+
+  useEffect(() => {
+    // Projects may arrive after the modal is opened.
+    if (!getValues("projectId") && initialProjectId) {
+      setValue("projectId", initialProjectId, { shouldValidate: true });
+    }
+  }, [initialProjectId, getValues, setValue]);
 
   const catalogs: { id: string; name: string }[] = catalogQuery.data?.items ?? [];
   const options =
-    transaction && !catalogs.some((item) => item.id === transaction.catalogId)
+    transaction?.catalogId &&
+    transaction.catalogName &&
+    !catalogs.some((item) => item.id === transaction.catalogId)
       ? [{ id: transaction.catalogId, name: transaction.catalogName }, ...catalogs]
       : catalogs;
-  const selectedCatalogName = catalogs.find((item) => item.id === catalogId)?.name
-    ?? (transaction?.catalogId === catalogId ? transaction.catalogName : undefined);
+  const selectedCatalogName =
+    catalogs.find((item) => item.id === catalogId)?.name ??
+    (transaction?.catalogId === catalogId ? (transaction.catalogName ?? undefined) : undefined);
   const autoFilledName = useRef<string | null>(null);
 
   useEffect(() => {
@@ -124,13 +177,22 @@ function TransactionFormModal({
 
   const busy = isSubmitting || create.isPending || update.isPending;
   const submit = handleSubmit(async (values) => {
+    if (
+      values.catalogId &&
+      catalogQuery.data &&
+      !options.some((item) => item.id === values.catalogId)
+    ) {
+      toast.error("Pilih katalog aktif yang sesuai dengan jenis transaksi.");
+      return;
+    }
     const payload: TransactionInput = {
       projectId: values.projectId,
       type: values.type,
-      catalogId: values.catalogId,
+      catalogId: values.catalogId || null,
       transactionDate: values.transactionDate,
       amount: values.amount.trim(),
       description: values.description.trim(),
+      ...(transaction && values.clearAttachment ? { clearAttachment: true as const } : {}),
     };
     try {
       if (transaction) await update.mutateAsync({ input: payload, file: values.attachment });
@@ -173,20 +235,30 @@ function TransactionFormModal({
           </Field>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Katalog" required error={errors.catalogId?.message}>
-            <Select {...register("catalogId")} disabled={busy || !projectId}>
-              <option value="">Pilih katalog aktif</option>
-              {options.map((catalog) => (
-                <option key={catalog.id} value={catalog.id}>
-                  {catalog.name}
-                </option>
-              ))}
-            </Select>
-            {projectId && options.length === 0 && (
-              <span className="text-[11px] text-warning">
-                Tidak ada katalog aktif untuk jenis ini pada proyek tersebut.
-              </span>
-            )}
+          <Field
+            label="Katalog (opsional)"
+            error={errors.catalogId?.message}
+            hint={
+              projectId && options.length === 0
+                ? "Belum ada katalog aktif untuk proyek dan jenis ini."
+                : undefined
+            }
+          >
+            <Controller
+              control={control}
+              name="catalogId"
+              render={({ field }) => (
+                <CatalogSelect
+                  value={field.value}
+                  onChange={field.onChange}
+                  onBlur={field.onBlur}
+                  name={field.name}
+                  disabled={busy || !projectId}
+                  options={options}
+                  emptyLabel="Tanpa katalog"
+                />
+              )}
+            />
           </Field>
           <Field label="Tanggal" required error={errors.transactionDate?.message}>
             <Input type="date" {...register("transactionDate")} disabled={busy} />
@@ -211,16 +283,27 @@ function TransactionFormModal({
                 : "Fitur lampiran sedang dinonaktifkan."
             }
           >
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <input
                 id="transaction-attachment"
                 type="file"
                 accept="image/jpeg,image/png,image/webp,application/pdf"
                 disabled={busy || !attachmentsEnabled}
-                onChange={(event) => setValue("attachment", event.target.files?.[0] ?? null)}
-                className="w-full rounded-xl border border-border-pink bg-light-pink px-3 py-2 text-xs text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-blush file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-primary-deep"
+                onChange={(event) => handleAttachmentChange(event.target.files?.[0] ?? null)}
+                className="min-w-[180px] flex-1 rounded-xl border border-border-pink bg-light-pink px-3 py-2 text-xs text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-blush file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-primary-deep"
               />
-              {transaction?.hasAttachment && (
+              {attachmentsEnabled && transaction?.hasAttachment && !clearAttachment && (
+                <label className="flex items-center gap-2 text-xs text-muted">
+                  <input
+                    type="checkbox"
+                    disabled={busy}
+                    {...register("clearAttachment")}
+                    className="accent-primary"
+                  />
+                  Hapus lampiran lama
+                </label>
+              )}
+              {transaction?.hasAttachment && !clearAttachment && (
                 <a
                   href={transactionService.attachmentUrl(transaction.id)}
                   target="_blank"
@@ -232,6 +315,32 @@ function TransactionFormModal({
                 </a>
               )}
             </div>
+            {previewSrc && (
+              <a
+                href={previewSrc}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-3 flex items-center gap-3 rounded-xl border border-border-pink bg-light-pink/60 p-2 transition hover:bg-blush/60"
+                aria-label="Buka pratinjau lampiran"
+              >
+                <span className="relative h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-blush">
+                  <Image
+                    src={previewSrc}
+                    alt="Pratinjau lampiran transaksi"
+                    fill
+                    sizes="64px"
+                    unoptimized
+                    className="object-cover"
+                  />
+                </span>
+                <span className="min-w-0 text-xs">
+                  <span className="block font-semibold text-ink">
+                    {previewUrl ? "Pratinjau lampiran baru" : "Pratinjau lampiran tersimpan"}
+                  </span>
+                  <span className="block text-muted">Klik untuk membuka ukuran penuh.</span>
+                </span>
+              </a>
+            )}
           </Field>
         </div>
         <Field
@@ -271,7 +380,6 @@ export function TransactionsView() {
     sortOrder: "desc",
   });
   const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<TransactionWithNames | null>(null);
   const [pendingDelete, setPendingDelete] = useState<TransactionWithNames | null>(null);
@@ -282,7 +390,17 @@ export function TransactionsView() {
     return () => clearTimeout(timer);
   }, [search]);
 
-  useEffect(() => setPage(1), [debouncedSearch, filters]);
+  const filterKey = [
+    debouncedSearch,
+    filters.projectId,
+    filters.catalogId,
+    filters.type,
+    filters.from,
+    filters.to,
+    filters.sortBy,
+    filters.sortOrder,
+  ].join("|");
+  const { page, setPage, clampTo } = useListPage(filterKey);
 
   const projectsQuery = useProjects({ limit: 100 });
   const catalogQuery = useCatalogs(filters.projectId, {
@@ -290,6 +408,7 @@ export function TransactionsView() {
     status: "ACTIVE",
     limit: 100,
   });
+  const invalidRange = Boolean(filters.from && filters.to && filters.to < filters.from);
   const query = useTransactions({
     page,
     limit: 10,
@@ -301,7 +420,7 @@ export function TransactionsView() {
     to: filters.to || undefined,
     sortBy: filters.sortBy,
     sortOrder: filters.sortOrder,
-  });
+  }, !invalidRange);
   const remove = useDeleteTransaction();
 
   const projects = projectsQuery.data?.items ?? [];
@@ -310,6 +429,10 @@ export function TransactionsView() {
   const meta = query.data?.meta;
   const selectedProjectArchived =
     projects.find((project) => project.id === filters.projectId)?.status === "ARCHIVED";
+  const isReadOnly = (transaction: TransactionWithNames) =>
+    projects.find((project) => project.id === transaction.projectId)?.status === "ARCHIVED";
+
+  const currentPage = clampTo(meta?.totalPages);
 
   const updateFilter = <K extends keyof FilterState>(key: K, value: FilterState[K]) => {
     setFilters((current) => ({ ...current, [key]: value }));
@@ -325,13 +448,11 @@ export function TransactionsView() {
       <PageHeader
         eyebrow="Financial Management"
         title="Transactions"
-        description="Catat seluruh pemasukan dan pengeluaran proyek. Katalog otomatis menyesuaikan proyek dan jenis transaksi."
+        description="Catat seluruh pemasukan dan pengeluaran proyek. Katalog bersifat opsional dan menyesuaikan proyek serta jenis transaksi."
         actions={
           <>
-            <Link href="/projects">
-              <Button variant="ghost" size="sm">
-                Lihat Proyek
-              </Button>
+            <Link href="/projects" className={buttonClassName({ variant: "ghost", size: "sm" })}>
+              Lihat Proyek
             </Link>
             <Button size="sm" onClick={openCreate} disabled={selectedProjectArchived}>
               <Plus className="h-4 w-4" />
@@ -407,19 +528,14 @@ export function TransactionsView() {
             <option value="INCOME">Pemasukan</option>
             <option value="EXPENSE">Pengeluaran</option>
           </Select>
-          <Select
+          <CatalogSelect
             value={filters.catalogId}
-            onChange={(event) => updateFilter("catalogId", event.target.value)}
+            onChange={(value) => updateFilter("catalogId", value)}
             disabled={!filters.projectId}
-            aria-label="Filter katalog"
-          >
-            <option value="">Semua katalog</option>
-            {(catalogQuery.data?.items ?? []).map((catalog) => (
-              <option key={catalog.id} value={catalog.id}>
-                {catalog.name}
-              </option>
-            ))}
-          </Select>
+            options={catalogQuery.data?.items ?? []}
+            emptyLabel="Semua katalog"
+            ariaLabel="Filter katalog"
+          />
           <Input
             type="date"
             value={filters.from}
@@ -455,7 +571,13 @@ export function TransactionsView() {
         </div>
       </Card>
 
-      {query.isPending ? (
+      {invalidRange && (
+        <Card className="mb-5 border-expense/40 bg-[#fdecef] p-4 text-sm text-expense">
+          Tanggal akhir tidak boleh sebelum tanggal mulai. Perbaiki rentang untuk melihat data.
+        </Card>
+      )}
+
+      {invalidRange ? null : query.isPending ? (
         <Card className="overflow-hidden">
           <TableSkeleton rows={6} />
         </Card>
@@ -498,7 +620,9 @@ export function TransactionsView() {
                     </td>
                     <td className="px-5 py-4">
                       <p className="font-medium text-ink">{transaction.projectName}</p>
-                      <p className="mt-0.5 text-[11px] text-muted">{transaction.catalogName}</p>
+                      <p className="mt-0.5 text-[11px] text-muted">
+                        {transaction.catalogName ?? "Tanpa katalog"}
+                      </p>
                     </td>
                     <td className="px-5 py-4">
                       <Badge className={flowTypeStyles[transaction.type]}>
@@ -540,6 +664,7 @@ export function TransactionsView() {
                             setFormOpen(true);
                           }}
                           className="rounded-lg p-2 text-muted transition hover:bg-blush hover:text-primary-deep"
+                          disabled={isReadOnly(transaction)}
                           aria-label="Ubah transaksi"
                         >
                           <Pencil className="h-4 w-4" />
@@ -548,6 +673,7 @@ export function TransactionsView() {
                           type="button"
                           onClick={() => setPendingDelete(transaction)}
                           className="rounded-lg p-2 text-muted transition hover:bg-[#fdecef] hover:text-expense"
+                          disabled={isReadOnly(transaction)}
                           aria-label="Hapus transaksi"
                         >
                           <Trash2 className="h-4 w-4" />
@@ -566,7 +692,8 @@ export function TransactionsView() {
                   <div className="min-w-0">
                     <p className="truncate font-semibold text-ink">{transaction.description}</p>
                     <p className="text-[11px] text-muted">
-                      {formatDate(transaction.transactionDate)} · {transaction.catalogName}
+                      {formatDate(transaction.transactionDate)}
+                      {transaction.catalogName ? ` · ${transaction.catalogName}` : ""}
                     </p>
                   </div>
                   <Badge className={flowTypeStyles[transaction.type]}>
@@ -590,6 +717,7 @@ export function TransactionsView() {
                         setFormOpen(true);
                       }}
                       className="rounded-lg p-2 text-muted hover:bg-blush"
+                      disabled={isReadOnly(transaction)}
                       aria-label="Ubah transaksi"
                     >
                       <Pencil className="h-4 w-4" />
@@ -598,6 +726,7 @@ export function TransactionsView() {
                       type="button"
                       onClick={() => setPendingDelete(transaction)}
                       className="rounded-lg p-2 text-muted hover:bg-[#fdecef]"
+                      disabled={isReadOnly(transaction)}
                       aria-label="Hapus transaksi"
                     >
                       <Trash2 className="h-4 w-4" />
@@ -608,7 +737,11 @@ export function TransactionsView() {
             ))}
           </div>
           <div className="border-t border-border-pink">
-            <Pagination page={page} totalPages={meta?.totalPages ?? 1} onPageChange={setPage} />
+            <Pagination
+              page={currentPage}
+              totalPages={Math.max(meta?.totalPages ?? 1, 1)}
+              onPageChange={setPage}
+            />
           </div>
         </Card>
       )}

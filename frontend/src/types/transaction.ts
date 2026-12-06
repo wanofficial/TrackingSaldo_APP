@@ -4,7 +4,7 @@ import type { PaginationMeta } from "./api";
 export interface Transaction {
   id: string;
   projectId: string;
-  catalogId: string;
+  catalogId: string | null;
   type: FlowType;
   transactionDate: string;
   amount: string;
@@ -17,7 +17,7 @@ export interface Transaction {
 
 export interface TransactionWithNames extends Transaction {
   projectName: string;
-  catalogName: string;
+  catalogName: string | null;
 }
 
 export interface TransactionTotals {
@@ -28,11 +28,13 @@ export interface TransactionTotals {
 
 export interface TransactionInput {
   projectId: string;
-  catalogId: string;
+  catalogId: string | null;
   type: FlowType;
   transactionDate: string;
   amount: string;
   description: string;
+  /** Set on update to remove the stored attachment without uploading a new one. */
+  clearAttachment?: true;
 }
 
 export interface TransactionListParams {

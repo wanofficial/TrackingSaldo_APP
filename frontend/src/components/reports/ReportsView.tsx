@@ -24,7 +24,7 @@ import { downloadBlob } from "@/lib/download";
 import { formatDecimal, formatMonth } from "@/lib/format";
 import { reportService } from "@/services/report.service";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClassName } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/ui/feedback";
 import { Input, Select } from "@/components/ui/form";
@@ -62,7 +62,7 @@ export function ReportsView() {
   const [type, setType] = useState<FlowType | "">("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [exporting, setExporting] = useState(false);
+  const [exporting, setExporting] = useState<"excel" | "pdf" | null>(null);
 
   const invalidRange = Boolean(from && to && to < from);
   const filters = useMemo<ReportFilters>(
@@ -95,22 +95,33 @@ export function ReportsView() {
     void project.refetch();
   };
 
-  const exportExcel = async () => {
-    setExporting(true);
+  const runExport = async (
+    kind: "excel" | "pdf",
+    fn: () => Promise<{ blob: Blob; filename?: string }>,
+    fallback: string,
+    label: string,
+  ) => {
+    setExporting(kind);
     try {
-      const { blob, filename } = await reportService.excel(filters);
-      downloadBlob(blob, filename ?? "tracking-saldo-report.xlsx");
-      toast.success("Laporan Excel berhasil diunduh.");
+      const { blob, filename } = await fn();
+      downloadBlob(blob, filename ?? fallback);
+      toast.success(`${label} berhasil diunduh.`);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Gagal mengunduh laporan.");
+      toast.error(error instanceof Error ? error.message : `Gagal mengunduh ${label.toLowerCase()}.`);
     } finally {
-      setExporting(false);
+      setExporting(null);
     }
   };
 
   const failed = [summary, monthly, catalog, project].find((query) => query.isError);
-  const projects = projectsQuery.data?.items ?? [];
   const totals = summary.data;
+  const statsPending = summary.isPending || summary.isError;
+  const money = (value?: string) =>
+    statsPending ? "—" : `Rp ${formatDecimal(value ?? "0")}`;
+  const transactionCount = statsPending
+    ? "—"
+    : (totals?.transactionCount ?? 0).toLocaleString("id-ID");
+  const projects = projectsQuery.data?.items ?? [];
   const months = monthly.data ?? [];
   const catalogs = catalog.data ?? [];
   const projectsReport = project.data ?? [];
@@ -122,10 +133,11 @@ export function ReportsView() {
         title="Financial Reports"
         description="Ringkasan pemasukan, pengeluaran, dan saldo dihitung ulang dari transaksi. Data proyek arsip tetap termasuk laporan historis."
         actions={
-          <Link href="/transactions">
-            <Button variant="outline" size="sm">
-              Lihat Transaksi
-            </Button>
+          <Link
+            href="/transactions"
+            className={buttonClassName({ variant: "outline", size: "sm" })}
+          >
+            Lihat Transaksi
           </Link>
         }
       />
@@ -175,9 +187,20 @@ export function ReportsView() {
             <Button
               type="button"
               size="sm"
-              onClick={() => void exportExcel()}
-              loading={exporting}
-              disabled={invalidRange}
+              variant="outline"
+              onClick={() => void runExport("pdf", () => reportService.pdf(filters), "tracking-saldo-report.pdf", "Laporan PDF")}
+              loading={exporting === "pdf"}
+              disabled={invalidRange || exporting !== null}
+            >
+              <Download className="h-3.5 w-3.5" />
+              Export PDF
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => void runExport("excel", () => reportService.excel(filters), "tracking-saldo-report.xlsx", "Laporan Excel")}
+              loading={exporting === "excel"}
+              disabled={invalidRange || exporting !== null}
             >
               <Download className="h-3.5 w-3.5" />
               Export Excel
@@ -197,28 +220,28 @@ export function ReportsView() {
           <div className="mb-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <StatCard
               label="Total Pemasukan"
-              value={rupiah(totals?.totalIncome ?? "0")}
+              value={money(totals?.totalIncome)}
               icon={ArrowUpRight}
               tone="income"
               hint="Sesuai filter aktif"
             />
             <StatCard
               label="Total Pengeluaran"
-              value={rupiah(totals?.totalExpense ?? "0")}
+              value={money(totals?.totalExpense)}
               icon={ArrowDownRight}
               tone="expense"
               hint="Sesuai filter aktif"
             />
             <StatCard
               label="Saldo"
-              value={rupiah(totals?.balance ?? "0")}
+              value={money(totals?.balance)}
               icon={CircleDollarSign}
               tone="balance"
               hint="Pemasukan dikurangi pengeluaran"
             />
             <StatCard
               label="Jumlah Transaksi"
-              value={(totals?.transactionCount ?? 0).toLocaleString("id-ID")}
+              value={transactionCount}
               icon={ReceiptText}
               tone="muted"
               hint="Seluruh hasil filter"
@@ -227,7 +250,10 @@ export function ReportsView() {
 
           {failed && (
             <div className="mb-5">
-              <ErrorState message={failed.error.message} onRetry={refetchAll} />
+              <ErrorState
+                message={failed.isError ? failed.error.message : "Data gagal dimuat."}
+                onRetry={refetchAll}
+              />
             </div>
           )}
 
@@ -236,7 +262,9 @@ export function ReportsView() {
               title="Ringkasan Bulanan"
               description="Bulan tanpa transaksi tetap ditampilkan agar periode mudah dibaca."
             >
-              {monthly.isPending ? (
+              {monthly.isError ? (
+                <ErrorState message={monthly.error.message} onRetry={() => monthly.refetch()} />
+              ) : monthly.isPending ? (
                 <TableSkeleton rows={5} />
               ) : months.length === 0 ? (
                 <EmptyState
@@ -285,7 +313,9 @@ export function ReportsView() {
               title="Breakdown per Katalog"
               description="Total transaksi dikelompokkan per katalog dan diurutkan dari nominal terbesar."
             >
-              {catalog.isPending ? (
+              {catalog.isError ? (
+                <ErrorState message={catalog.error.message} onRetry={() => catalog.refetch()} />
+              ) : catalog.isPending ? (
                 <TableSkeleton rows={5} />
               ) : catalogs.length === 0 ? (
                 <EmptyState
@@ -308,7 +338,6 @@ export function ReportsView() {
                         <tr key={row.catalogId} className="transition hover:bg-blush/40">
                           <td className="px-4 py-3">
                             <p className="font-semibold text-ink">{row.name}</p>
-                            <p className="mt-0.5 text-[11px] font-medium text-muted">{row.code}</p>
                           </td>
                           <td className="px-4 py-3">
                             <Badge className={flowTypeStyles[row.type]}>
@@ -333,7 +362,9 @@ export function ReportsView() {
               title="Breakdown per Proyek"
               description="Perbandingan lintas proyek untuk filter tanggal dan jenis tertentu, termasuk proyek arsip."
             >
-              {project.isPending ? (
+              {project.isError ? (
+                <ErrorState message={project.error.message} onRetry={() => project.refetch()} />
+              ) : project.isPending ? (
                 <TableSkeleton rows={5} />
               ) : projectsReport.length === 0 ? (
                 <EmptyState

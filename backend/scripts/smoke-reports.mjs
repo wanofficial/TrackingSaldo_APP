@@ -1,8 +1,7 @@
 import "dotenv/config";
-import { PrismaClient } from "@prisma/client";
+import { prisma } from "./prisma-client.mjs";
 import { smokeHeaders } from "./smoke-headers.mjs";
 
-const prisma = new PrismaClient();
 const base = "http://localhost:4000/api";
 
 async function request(method, path, body) {

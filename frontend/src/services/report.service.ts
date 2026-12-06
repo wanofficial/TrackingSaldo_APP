@@ -31,4 +31,8 @@ export const reportService = {
   async excel(filters: ReportFilters): Promise<{ blob: Blob; filename?: string }> {
     return apiFetchBlob(`/reports/export${toQueryString(filters)}`);
   },
+
+  async pdf(filters: ReportFilters): Promise<{ blob: Blob; filename?: string }> {
+    return apiFetchBlob(`/reports/export/pdf${toQueryString(filters)}`);
+  },
 };

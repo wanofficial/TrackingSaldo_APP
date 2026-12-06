@@ -3,7 +3,7 @@ import type { FlowType } from "@prisma/client";
 export interface TransactionRecord {
   id: string;
   projectId: string;
-  catalogId: string;
+  catalogId: string | null;
   type: FlowType;
   transactionDate: string;
   amount: string;
@@ -16,7 +16,7 @@ export interface TransactionRecord {
 
 export interface TransactionWithNames extends TransactionRecord {
   projectName: string;
-  catalogName: string;
+  catalogName: string | null;
 }
 
 export interface TransactionTotals {

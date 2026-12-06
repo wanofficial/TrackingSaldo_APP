@@ -5,9 +5,13 @@ const projectStatus = z.enum(["ACTIVE", "COMPLETED", "ARCHIVED"]);
 const dateString = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Gunakan format YYYY-MM-DD")
-  .refine((value) => !Number.isNaN(Date.parse(`${value}T00:00:00Z`)), {
-    message: "Tanggal tidak valid",
-  });
+  .refine(
+    (value) => {
+      const parsed = new Date(`${value}T00:00:00Z`);
+      return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+    },
+    { message: "Tanggal tidak valid" },
+  );
 
 const projectFields = z.object({
   code: z

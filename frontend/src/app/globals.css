@@ -54,8 +54,38 @@
   }
 }
 
+@keyframes heartbeat {
+  0%, 100% { transform: scale(1); }
+  14% { transform: scale(1.12); }
+  28% { transform: scale(1); }
+  42% { transform: scale(1.08); }
+  70% { transform: scale(1); }
+}
+
+@keyframes romantic-float {
+  0%, 100% { transform: translateY(0) scale(1); opacity: 0.55; }
+  50% { transform: translateY(-6px) scale(1.08); opacity: 1; }
+}
+
 .animate-fade-up {
   animation: fade-up 0.35s ease-out both;
+}
+
+.animate-heartbeat {
+  animation: heartbeat 1.8s ease-in-out infinite;
+  transform-origin: center;
+}
+
+.romantic-float {
+  animation: romantic-float 4.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-fade-up,
+  .animate-heartbeat,
+  .romantic-float {
+    animation: none !important;
+  }
 }
 
 .card-shadow {

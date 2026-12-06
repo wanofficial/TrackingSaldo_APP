@@ -16,6 +16,7 @@ out/
 dist/
 build/
 **/*.tsbuildinfo
+backend/generated/
 
 # Local attachments (development only)
 backend/uploads/

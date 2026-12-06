@@ -4,25 +4,45 @@ import { z } from "zod";
 const dateString = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Gunakan format YYYY-MM-DD")
-  .refine((value) => !Number.isNaN(Date.parse(`${value}T00:00:00Z`)), {
-    message: "Tanggal tidak valid",
-  });
+  .refine(
+    (value) => {
+      const parsed = new Date(`${value}T00:00:00Z`);
+      return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+    },
+    { message: "Tanggal tidak valid" },
+  );
+
+// Excel stores numbers as IEEE-754 doubles; amounts above this cannot keep cents.
+const maxAmount = new Prisma.Decimal(Number.MAX_SAFE_INTEGER);
+
+function decimalOrNull(value: string): Prisma.Decimal | null {
+  try {
+    return new Prisma.Decimal(value);
+  } catch {
+    // Zod still runs refinements when an earlier check (like regex) fails.
+    return null;
+  }
+}
 
 const amount = z
   .string()
   .trim()
   .regex(/^\d+(\.\d{1,2})?$/, "Gunakan angka dengan maksimal 2 desimal")
-  .refine((value) => new Prisma.Decimal(value).gt(0), "Jumlah harus lebih dari 0")
-  .refine(
-    (value) => new Prisma.Decimal(value).abs().lt(new Prisma.Decimal(10).pow(16)),
-    "Jumlah terlalu besar",
-  );
+  .refine((value) => (decimalOrNull(value)?.gt(0) ?? false), "Jumlah harus lebih dari 0")
+  .refine((value) => (decimalOrNull(value)?.lte(maxAmount) ?? false), "Jumlah terlalu besar");
 
 const flowType = z.enum(["INCOME", "EXPENSE"]);
 
+// Multipart sends an empty string for an unselected catalog; JSON clients may send null.
+// undefined keeps the current value on update, null/"" explicitly removes it.
+const optionalCatalogId = z.preprocess(
+  (value) => (value === "" || value === null ? null : value),
+  z.string().min(1, "Katalog tidak valid").nullable().optional(),
+);
+
 export const createTransactionSchema = z.object({
   projectId: z.string().min(1, "Proyek wajib dipilih"),
-  catalogId: z.string().min(1, "Katalog wajib dipilih"),
+  catalogId: optionalCatalogId,
   type: flowType,
   transactionDate: dateString,
   amount,
@@ -33,10 +53,23 @@ export const createTransactionSchema = z.object({
     .max(2000, "Keterangan maksimal 2000 karakter"),
 });
 
-export const updateTransactionSchema = createTransactionSchema.partial().refine(
-  (data) => Object.keys(data).length > 0,
-  { message: "Minimal satu field harus diubah" },
-);
+export const updateTransactionSchema = createTransactionSchema
+  .partial()
+  .extend({
+    // Multipart fields arrive as strings, JSON clients send a boolean.
+    clearAttachment: z.preprocess(
+      (value) =>
+        value === true || value === "true"
+          ? true
+          : value === false || value === "false" || value === ""
+            ? undefined
+            : value,
+      z.literal(true).optional(),
+    ),
+  })
+  .refine((data) => Object.values(data).some((value) => value !== undefined), {
+    message: "Minimal satu field harus diubah",
+  });
 
 export const listTransactionsQuerySchema = z
   .object({

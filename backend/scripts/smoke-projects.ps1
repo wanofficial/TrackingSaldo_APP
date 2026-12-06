@@ -46,5 +46,6 @@ Invoke-Api PUT "/projects/$id" @{ name = 'Proyek Uji Phase 2 (Diubah)'; status =
 Invoke-Api PATCH "/projects/$id/status" @{ status = 'ARCHIVED' } | Out-Null
 Invoke-Api POST '/projects' @{ code = 'SMOKE-P2'; name = 'Duplikat' } | Out-Null
 Invoke-Api POST '/projects' @{ code = 'X'; name = ''; startDate = '2026-13-99' } | Out-Null
+Invoke-Api PATCH "/projects/$id/status" @{ status = 'ACTIVE' } | Out-Null
 Invoke-Api DELETE "/projects/$id" | Out-Null
 Invoke-Api GET "/projects/$id" | Out-Null

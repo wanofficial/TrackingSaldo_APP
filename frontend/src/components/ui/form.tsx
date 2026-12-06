@@ -1,7 +1,7 @@
 import { forwardRef, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { cn } from "@/lib/utils";
 
-const controlStyles =
+export const controlStyles =
   "w-full rounded-xl border border-border-pink bg-light-pink px-3.5 py-2.5 text-sm text-ink placeholder:text-muted/70 transition-all focus:border-primary focus:bg-white focus:outline-none focus:ring-2 focus:ring-primary/15 disabled:cursor-not-allowed disabled:opacity-60";
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(

@@ -1,10 +1,12 @@
 # TrackingSaldo_App
 
-Project-based financial management system: projects → project-specific income/expense catalogs → transactions → real-time reports and Excel export.
+Project-based financial management system: projects → income/expense transactions (optional project-specific catalogs) → real-time reports and Excel/PDF export.
 
-**Stack:** Next.js (App Router, TypeScript, Tailwind, Recharts) · Express (TypeScript, Zod, Prisma) · MySQL (DBngin locally, MySQL-compatible cloud in production).
+**Stack:** Next.js (App Router, TypeScript, Tailwind, Recharts) · Express (TypeScript, Zod, Prisma) · PostgreSQL (Netlify Database in production). The previous local MySQL database and migrations are retained under `backend/legacy/mysql` for optional data transfer.
 
-## Phase 1 status (completed)
+## Phase 1 status (historical)
+
+The original implementation used MySQL locally. Its schema and migration files are archived; the active Prisma schema now targets PostgreSQL. The local MySQL database was not changed during this switch.
 
 Verified local environment:
 
@@ -19,7 +21,7 @@ Verified local environment:
 | Frontend scaffold | Next.js 16.4.6, Tailwind v4, React 19 |
 | Backend | Express 5, Prisma 6.19.3, Zod 4 |
 
-Initial migration: `backend/prisma/migrations/20261128121421_init`.
+The active PostgreSQL migration is in `backend/prisma/migrations`. Original MySQL migrations remain in `backend/legacy/mysql/migrations`.
 
 ### Verified database integrity
 
@@ -31,7 +33,7 @@ Initial migration: `backend/prisma/migrations/20261128121421_init`.
 - `INCOME` transaction with an `EXPENSE` catalog (and vice versa) is **rejected** by the composite FK.
 - Projects and catalogs with transaction history **cannot be deleted** (`ON DELETE RESTRICT`).
 
-Mechanism: `Transaction(projectId, catalogId, type)` → `Catalog(projectId, id, type)` composite foreign key, backed by `Catalog(projectId, id, type)` unique index. Both business rules are enforced by MySQL itself, not only in the API.
+The composite foreign key `Transaction(projectId, catalogId, type)` → `Catalog(projectId, id, type)` is preserved in PostgreSQL. Rows with `catalogId = NULL` remain valid. Production database verification is pending until a PostgreSQL target is connected.
 
 ## Folder structure
 
@@ -42,10 +44,12 @@ frontend/src/services/        typed API clients
 frontend/src/hooks/           React Query hooks
 frontend/src/lib/             API client, money/date helpers
 backend/prisma/               schema.prisma + migrations
+backend/legacy/mysql/         archived MySQL schema/migrations + export client config
+backend/netlify/functions/    Express serverless function entry point
 backend/src/config/           env, cors, prisma client
 backend/src/{controllers,services,routes,middlewares,validators,utils,types}/
 backend/scripts/verify-db.mjs constraint verification utility
-tests/                        integration tests (Phase 9)
+backend/tests/                 unit + integration tests (Phase 9)
 ```
 
 ## Local setup
@@ -55,12 +59,12 @@ cd D:\Project\TrackingSaldo_APP
 npm install --prefix backend
 npm install --prefix frontend
 
-Copy-Item backend\.env.example backend\.env          # then set DATABASE_URL/secrets
+Copy-Item backend\.env.example backend\.env          # set DATABASE_URL to a local PostgreSQL database
 Copy-Item frontend\.env.example frontend\.env.local
 
 cd backend
-npx prisma generate
-npx prisma migrate dev --name init   # already applied; use migrate status to check
+npm run prisma:generate
+npm run prisma:migrate:deploy
 npm run dev
 
 # second terminal
@@ -78,12 +82,13 @@ npx prisma migrate status
 
 ## Environment variables
 
-`backend/.env` (gitignored) uses `DATABASE_URL="mysql://root@127.0.0.1:3306/tracking_saldo"` for local development. `backend/.env.example` and `frontend/.env.example` contain placeholders only. Production must use a non-localhost MySQL-compatible cloud URL with TLS, separate secrets, and a production CORS origin. Never put database credentials in frontend code.
+`backend/.env` is gitignored. Local development uses a PostgreSQL `DATABASE_URL`; Netlify Database supplies `NETLIFY_DB_URL` to the hosted app. The one-time migration script separately requires `MYSQL_SOURCE_URL` and `POSTGRES_TARGET_URL`. Never put database credentials in frontend code or chat.
 
 ## Financial rules
 
 - `amount DECIMAL(18,2)`; money is transported as decimal strings and summed with Prisma/SQL aggregates or `decimal.js` — never JavaScript floats as source of truth.
 - No stored balance columns; every summary is recalculated from transactions.
+- Global guard: an `EXPENSE` can only be created or updated after at least one `INCOME` transaction exists anywhere in the app. The amount is not checked against the available balance, and deleting transactions is never blocked by this rule.
 - Date-only values are `DATE` / `YYYY-MM-DD` strings, displayed as `dd MMM yyyy` in `Asia/Jakarta`; currency format is `Rp 1.000.000` (`id-ID`).
 
 ## Phase 2 status (completed)
@@ -96,15 +101,17 @@ Verification: `npm run typecheck` (backend), `npm run build` (frontend), `script
 
 ## Phase 3 status (completed)
 
-Backend endpoints under `/api/projects/:projectId/catalogs`: `GET /`, `POST /`, `GET /:id`, `PUT /:id`, `PATCH /:id/status`, `DELETE /:id`. Catalog `type` is immutable after creation (transactions reference it through the composite FK). Code is unique per project; name is unique per project and type (case-insensitive via MySQL collation). Archived projects are read-only; catalogs with transaction history cannot be deleted (use `INACTIVE` instead). Each catalog reports transaction count and total amount recalculated with Prisma `groupBy` on `Decimal`.
+Backend endpoints under `/api/projects/:projectId/catalogs`: `GET /`, `POST /`, `GET /:id`, `PUT /:id`, `PATCH /:id/status`, `DELETE /:id`. Catalog `type` is immutable after creation (transactions reference it through the composite FK). Code is unique per project; name is unique per project and type (case-insensitive). Archived projects are read-only; catalogs with transaction history cannot be deleted (use `INACTIVE` instead). Each catalog reports transaction count and total amount recalculated with Prisma `groupBy` on `Decimal`.
 
 Frontend: `/projects/[id]/catalogs` with type/status filters, search, sorting, pagination, pink modal form (React Hook Form + Zod), status/delete confirmations, mobile cards, read-only banner for archived projects. Entry points added to the project detail page and project list; topbar shows dynamic sub-page titles.
+
+Default catalogs (44 `EXPENSE`, 10 `INCOME`) can be seeded into `PR001` and `PR002` with `npm run catalogs:seed` from `backend/`. The script is idempotent (`skipDuplicates`) and accepts `--projects=PR001,PR002` to target other existing projects. It never modifies catalogs that already exist.
 
 Verification: backend `typecheck`, frontend `build`, `npm run smoke:catalogs` (21 request scenarios including duplicate rejection, cross-project 404, decimal total `125000.50`, history delete protection, archived read-only), and runtime HTTP 200 for `/projects/[id]/catalogs` with real data. All test data was removed.
 
 ## Phase 4 status (completed)
 
-Backend endpoints under `/api/transactions`: `GET /` (project/catalog/type/date-range/search filters, sorting, pagination), `POST /`, `GET /:id`, `PUT /:id`, `DELETE /:id`, `GET /:id/attachment`. The list `meta` carries income/expense/balance totals computed over the **full filtered set** with Prisma `groupBy` on `Decimal`, not just the current page. Amounts are validated decimal strings (max 2 fraction digits, > 0); project/catalog/type consistency is checked in the service and enforced by the composite FK. Archived projects and inactive catalogs reject new/updated transactions; archived projects also reject transaction deletion.
+Backend endpoints under `/api/transactions`: `GET /` (project/catalog/type/date-range/search filters, sorting, pagination), `POST /`, `GET /:id`, `PUT /:id`, `DELETE /:id`, `GET /:id/attachment`. The list `meta` carries income/expense/balance totals computed over the **full filtered set** with Prisma `groupBy` on `Decimal`, not just the current page. Amounts are validated decimal strings (max 2 fraction digits, > 0). **The catalog is optional** (`catalogId` may be omitted, `null`, or an empty multipart field); when supplied, project/catalog/type consistency is checked in the service and enforced by the composite FK. Archived projects and inactive catalogs reject new/updated transactions; archived projects also reject transaction deletion. Catalog-less transactions still count toward summaries and appear as “Tanpa katalog” rows in the by-catalog report.
 
 Attachments are behind `ALLOW_ATTACHMENTS` (default `false`). When enabled: 5 MB limit, JPG/PNG/WEBP/PDF only, stored under `backend/uploads/`, downloaded through a path-validated endpoint, and removed with the transaction. Frontend reads `NEXT_PUBLIC_ALLOW_ATTACHMENTS` to show or disable the upload field.
 
@@ -132,11 +139,11 @@ Verification: frontend `build`, runtime `/dashboard` → 200, root path contains
 
 ## Phase 7 status (completed)
 
-`GET /api/reports/export` streams an `.xlsx` workbook using the same validated `ReportFilters` as the report API. Sheets: `Ringkasan` (filter metadata + totals), `Bulanan`, `Per Katalog`, `Per Proyek`, and `Transaksi` (filtered row-level detail, signed amounts so `SUM` yields the balance). Transaction rows are capped at 50,000. Decimal strings remain the source of truth; numeric Excel cells are produced only at write time with `#,##0.00` formatting.
+`GET /api/reports/export` streams an `.xlsx` workbook and `GET /api/reports/export/pdf` streams a PDF, both using the same validated `ReportFilters` and the same report logic as the API. The Excel workbook has five sheets: `Ringkasan` (filter metadata + totals), `Bulanan`, `Per Katalog`, `Per Proyek`, and `Transaksi` (filtered row-level detail, signed amounts so `SUM` yields the balance, plus a total row). The PDF mirrors the same sections with repeated table headers on page breaks, wrapped long text, page numbers, and a sign-off for Septiana Sukma Dewi. Transaction rows are capped at 50,000 in both formats, and the cap is noted in the output. Decimal strings remain the source of truth; numeric Excel cells are produced only at write time with `#,##0.00` formatting.
 
-Frontend `/reports` has an **Export Excel** button that downloads the blob with the server-provided filename, shows loading/success/error toasts, and is disabled for an invalid date range.
+Frontend `/reports` has **Export Excel** and **Export PDF** buttons that download the blob with the server-provided filename, show loading/success/error toasts, and are disabled for an invalid date range.
 
-Verification: backend `typecheck`/`build`, `npm run smoke:export` (downloads the workbook, reads it back with ExcelJS, checks all five sheets, totals `150000.50`/`20000.00`/`130000.50`, zero-month bucket, signed transaction total, and 400 on invalid range), frontend `build`, and runtime export response 200 with the XLSX content type. Test data was removed.
+Verification: backend `typecheck`/`build`, `npm run smoke:export` (downloads both files; checks the five Excel sheets, totals `150000.50`/`20000.00`/`130000.50`, zero-month bucket, signed transaction total, total row, PDF content type, and `%PDF` signature), frontend `build`, and runtime export responses 200 with the correct content types. Test data was removed.
 
 ## Phase 8 status (completed)
 
@@ -157,11 +164,11 @@ Verification: backend `typecheck`/`build`, `npm run smoke:auth` (public health 2
 
 ## Phase 9 status (completed)
 
-Backend tests use Vitest (`npm test`): unit tests cover `buildTransactionWhere` and the Zod report/login schemas; a Supertest integration suite covers public health, protected 401s, generic auth failures, secure cookie login, full CRUD + decimal totals, invalid filters, XLSX export, and logout invalidation. Tests run against a separate `tracking_saldo_test` database (`npm run db:test` prepares it), leaving development data untouched. 14 tests pass.
+Backend tests use Vitest (`npm test`): unit tests cover `buildTransactionWhere`, Zod schemas (including the optional catalog field), and P2002 error serialization; the Supertest suite covers public health, protected 401s, generic auth failures, secure cookie login, full CRUD + decimal totals, invalid filters, XLSX/PDF export, logout invalidation, duplicate keys, merged date validation, archived-project rules, zero-filled monthly buckets, deterministic pagination, export filter validation, optional-catalog create/update/clear, and multipart/attachment clearing. Tests run against a separate `tracking_saldo_test` database (`npm run db:test` prepares it), leaving development data untouched. 30 tests pass.
 
-Production preparation is documented in `DEPLOYMENT.md`: Vercel frontend, Render API, managed MySQL-compatible DB with TLS, migration and admin bootstrap steps, required environment variables, `COOKIE_SAME_SITE=none` + `secure` cookies, and `trust proxy` for accurate rate limiting. A local production-like run confirmed `HttpOnly; Secure; SameSite=None`, `Cache-Control: no-store`, and a clean dev DB afterwards. The browser calls same-origin `/api/*`; a Next.js rewrite proxies those requests to `API_UPSTREAM_URL`, so local access via `localhost`, `127.0.0.1`, or a LAN IP all work without CORS issues.
+Production preparation is documented in `DEPLOYMENT.md`: Vercel frontend, Netlify Functions API, Netlify PostgreSQL, optional guarded MySQL data copy, and required environment variables. A local production-like run confirmed `HttpOnly; Secure; SameSite=None` and `Cache-Control: no-store`. The browser calls same-origin `/api/*`; a Next.js rewrite proxies those requests to `API_UPSTREAM_URL`.
 
-Verification: backend `npm test` (14 passed), `typecheck`, `build`; frontend `build`; runtime `/login`, `/dashboard`, `/reports`, `/projects`, `/transactions` → 200; API health → 200. No credentials are stored in the repository.
+Verification: backend `npm test` (30 passed), `typecheck`, `build`, `db:verify` (nullable catalog accepted, cross-project/wrong-type still rejected); frontend `build`, `lint`; runtime `/login`, `/dashboard`, `/reports`, `/projects`, `/transactions` → 200; API health → 200. No credentials are stored in the repository.
 
 ## Roadmap
 
@@ -173,10 +180,10 @@ Verification: backend `npm test` (14 passed), `typecheck`, `build`; frontend `bu
 6. ✅ Dashboard with real data and Recharts
 7. ✅ Reports and filtered Excel export
 8. ✅ Single-admin authentication and API hardening
-9. ✅ Tests and deployment (frontend Vercel, backend Render, managed MySQL-compatible DB)
+9. ✅ Tests and deployment preparation (frontend Vercel, backend Netlify Functions, PostgreSQL)
 
 ## Known items to resolve before production
 
 - `npm audit` reports advisories in Prisma 6 CLI dependencies and ExcelJS/uuid that require major upgrades (Prisma 7 / ExcelJS 3). Address deliberately in Phase 9 with compatibility testing rather than forcing a breaking change now.
 - Attachments use local storage in development only. Production upload requires object storage; otherwise `ALLOW_ATTACHMENTS=false` and the feature is documented as unavailable.
-- TiDB Cloud Starter's current free-tier quotas, TLS requirements and MySQL compatibility (FKs, indexes, enums, DECIMAL, composite FKs) must be verified before deployment. PostgreSQL/Neon are explicitly out of scope.
+- Netlify Free uses a limited monthly credit allocation; verify current database and function usage and keep a separate backup. Actual deployment still requires connecting the repository to Vercel and Netlify.

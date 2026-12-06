@@ -1,7 +1,8 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import { useCurrentYear } from "@/hooks/useClientTime";
 import { cn } from "@/lib/utils";
 import { Sidebar } from "./Sidebar";
 import { Topbar } from "./Topbar";
@@ -10,10 +11,13 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [lastPath, setLastPath] = useState(pathname);
 
-  useEffect(() => {
+  // Close the drawer during render when the route actually changes.
+  if (lastPath !== pathname) {
+    setLastPath(pathname);
     setMobileOpen(false);
-  }, [pathname]);
+  }
 
   return (
     <div className="min-h-screen">
@@ -34,7 +38,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {children}
         </main>
         <footer className="border-t border-border-pink px-6 py-4 text-center text-[11px] text-muted">
-          © {new Date().getFullYear()} TrackingSaldo · Dibuat untuk mengelola keuangan proyek
+          © {useCurrentYear() || ""} TrackingSaldo · Dibuat untuk mengelola keuangan proyek
         </footer>
       </div>
     </div>

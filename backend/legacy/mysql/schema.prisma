@@ -1,0 +1,104 @@
+// Archived MySQL schema used only to export the existing local database.
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../generated/mysql-client"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("MYSQL_SOURCE_URL")
+}
+
+enum ProjectStatus {
+  ACTIVE
+  COMPLETED
+  ARCHIVED
+}
+
+enum FlowType {
+  INCOME
+  EXPENSE
+}
+
+enum CatalogStatus {
+  ACTIVE
+  INACTIVE
+}
+
+model Project {
+  id          String        @id @default(uuid()) @db.Char(36)
+  code        String        @unique @db.VarChar(64)
+  name        String        @db.VarChar(150)
+  description String?       @db.Text
+  startDate   DateTime?     @db.Date
+  endDate     DateTime?     @db.Date
+  status      ProjectStatus @default(ACTIVE)
+  createdAt   DateTime      @default(now()) @db.DateTime(3)
+  updatedAt   DateTime      @updatedAt @db.DateTime(3)
+
+  catalogs     Catalog[]
+  transactions Transaction[]
+
+  @@index([status, createdAt])
+}
+
+model Catalog {
+  id          String        @id @default(uuid()) @db.Char(36)
+  projectId   String        @db.Char(36)
+  project     Project       @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  name        String        @db.VarChar(150)
+  type        FlowType
+  description String?       @db.Text
+  status      CatalogStatus @default(ACTIVE)
+  createdAt   DateTime      @default(now()) @db.DateTime(3)
+  updatedAt   DateTime      @updatedAt @db.DateTime(3)
+
+  transactions Transaction[]
+
+  @@unique([projectId, name, type])
+  @@unique([projectId, id, type])
+  @@index([projectId, type, status])
+}
+
+model Transaction {
+  id              String   @id @default(uuid()) @db.Char(36)
+  projectId       String   @db.Char(36)
+  catalogId       String?  @db.Char(36)
+  type            FlowType
+  transactionDate DateTime @db.Date
+  amount          Decimal  @db.Decimal(18, 2)
+  description     String   @db.Text
+  attachmentPath  String?  @db.VarChar(512)
+  createdAt       DateTime @default(now()) @db.DateTime(3)
+  updatedAt       DateTime @updatedAt @db.DateTime(3)
+
+  project Project  @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  catalog Catalog? @relation(fields: [projectId, catalogId, type], references: [projectId, id, type], onDelete: Restrict)
+
+  @@index([projectId, transactionDate])
+  @@index([catalogId, transactionDate])
+  @@index([type, transactionDate])
+  @@index([transactionDate])
+}
+
+model Admin {
+  id           String   @id @default(uuid()) @db.Char(36)
+  email        String   @unique @db.VarChar(150)
+  passwordHash String   @db.VarChar(255)
+  createdAt    DateTime @default(now()) @db.DateTime(3)
+  updatedAt    DateTime @updatedAt @db.DateTime(3)
+
+  sessions Session[]
+}
+
+model Session {
+  id        String   @id @default(uuid()) @db.Char(36)
+  adminId   String   @db.Char(36)
+  admin     Admin    @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique @db.Char(64)
+  expiresAt DateTime @db.DateTime(3)
+  createdAt DateTime @default(now()) @db.DateTime(3)
+
+  @@index([adminId])
+  @@index([expiresAt])
+}

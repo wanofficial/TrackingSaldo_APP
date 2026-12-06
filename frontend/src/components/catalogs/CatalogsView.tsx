@@ -11,7 +11,7 @@ import {
   Trash2,
 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import {
@@ -29,11 +29,12 @@ import {
   useUpdateCatalog,
 } from "@/hooks/useCatalogs";
 import { useDebounce } from "@/hooks/useDebounce";
+import { useListPage } from "@/hooks/useListPage";
 import { useProject } from "@/hooks/useProjects";
 import { formatCurrency } from "@/lib/format";
 import type { CatalogInput, CatalogStatus, CatalogWithSummary, FlowType } from "@/types/catalog";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClassName } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/ui/feedback";
 import { Field, Input, Select, Textarea } from "@/components/ui/form";
@@ -156,7 +157,6 @@ export function CatalogsView({ projectId }: { projectId: string }) {
     sortBy: "createdAt",
     sortOrder: "desc",
   });
-  const [page, setPage] = useState(1);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<CatalogWithSummary | null>(null);
   const [pendingStatus, setPendingStatus] = useState<{
@@ -165,7 +165,8 @@ export function CatalogsView({ projectId }: { projectId: string }) {
   } | null>(null);
   const [pendingDelete, setPendingDelete] = useState<CatalogWithSummary | null>(null);
 
-  useEffect(() => setPage(1), [debouncedSearch, filters]);
+  const filterKey = `${debouncedSearch}|${filters.type}|${filters.status}|${filters.sortBy}|${filters.sortOrder}`;
+  const { page, setPage, clampTo } = useListPage(filterKey);
 
   const query = useCatalogs(projectId, {
     page,
@@ -209,11 +210,12 @@ export function CatalogsView({ projectId }: { projectId: string }) {
         description="Kelola daftar kategori pemasukan dan pengeluaran khusus proyek ini. Katalog dengan riwayat transaksi dapat dinonaktifkan, bukan dihapus."
         actions={
           <>
-            <Link href={`/projects/${projectId}`}>
-              <Button variant="ghost" size="sm">
-                <ArrowLeft className="h-4 w-4" />
-                Detail proyek
-              </Button>
+            <Link
+              href={`/projects/${projectId}`}
+              className={buttonClassName({ variant: "ghost", size: "sm" })}
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Detail proyek
             </Link>
             <Button size="sm" onClick={openCreate} disabled={readOnly}>
               <Plus className="h-4 w-4" />
@@ -425,7 +427,11 @@ export function CatalogsView({ projectId }: { projectId: string }) {
             ))}
           </div>
           <div className="border-t border-border-pink">
-            <Pagination page={page} totalPages={meta?.totalPages ?? 1} onPageChange={setPage} />
+            <Pagination
+              page={clampTo(meta?.totalPages)}
+              totalPages={Math.max(meta?.totalPages ?? 1, 1)}
+              onPageChange={setPage}
+            />
           </div>
         </Card>
       )}

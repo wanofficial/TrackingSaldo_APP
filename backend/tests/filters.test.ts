@@ -34,9 +34,9 @@ describe("buildTransactionWhere", () => {
   it("searches description, catalog name and project name", () => {
     expect(buildTransactionWhere({ search: "  sewa  " })).toEqual({
       OR: [
-        { description: { contains: "  sewa  " } },
-        { catalog: { name: { contains: "  sewa  " } } },
-        { project: { name: { contains: "  sewa  " } } },
+        { description: { contains: "  sewa  ", mode: "insensitive" } },
+        { catalog: { name: { contains: "  sewa  ", mode: "insensitive" } } },
+        { project: { name: { contains: "  sewa  ", mode: "insensitive" } } },
       ],
     });
   });

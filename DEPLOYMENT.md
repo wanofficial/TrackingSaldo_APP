@@ -1,84 +1,72 @@
 # Deployment guide — TrackingSaldo
 
-Target: **Vercel** (Next.js frontend), **Render** (Express API), and a **managed MySQL-compatible database** (for example TiDB Cloud Starter). Never use PostgreSQL/Neon and never commit credentials.
+Target: **Vercel for Next.js** and **Netlify Functions + Netlify Database for Express/PostgreSQL**. The local MySQL database is retained as the migration source and is never modified by the migration script.
 
-## 1. Database
+## Free-plan limits
 
-1. Create a MySQL-compatible cluster and database (for example `tracking_saldo`).
-2. Enable TLS and copy the connection string, e.g. `mysql://USER:PASSWORD@HOST:4000/tracking_saldo?sslMode=VERIFY_IDENTITY`.
-3. Verify the provider supports: enums, `DECIMAL(18,2)`, foreign keys, composite unique indexes, and composite foreign keys. Confirm free-tier row/storage/connection quotas before launch.
-4. Apply migrations once from a trusted machine or Render shell:
+- Vercel Hobby is intended for personal, non-commercial projects. Check the current eligibility and usage limits before deploying.
+- Netlify Free currently uses a limited monthly credit allocation (300 credits in the published plan); database compute/bandwidth and function usage consume credits, and projects may pause at the hard limit.
+- Free-plan terms, database availability, and quotas can change. Keep attachments disabled and maintain a separate backup of important financial records.
 
-```bash
-cd backend
-DATABASE_URL='mysql://USER:PASSWORD@HOST:PORT/tracking_saldo?sslMode=VERIFY_IDENTITY' npx prisma migrate deploy
-```
+Sources: [Vercel plans](https://vercel.com/docs/plans), [Netlify pricing](https://www.netlify.com/pricing/), [Netlify Database](https://docs.netlify.com/build/data-and-storage/netlify-database/), and [Express on Netlify](https://docs.netlify.com/build/frameworks/framework-setup-guides/express/).
 
-Migrations are forward-only. Back up the database before deploying a schema change.
+## 1. Create the Netlify API and database
 
-## 2. Backend on Render
+1. Connect the repository to Netlify and set the site's **Base directory** to `backend`. The checked-in `backend/netlify.toml` configures the function build and `/api/*` rewrite.
+2. In the Netlify project, create/attach a **Netlify Database** before the first deploy. Netlify makes its PostgreSQL connection available as `NETLIFY_DB_URL`; the build uses Prisma migrations.
+3. Configure these Netlify environment variables:
 
-Create a **Web Service** from the `backend` directory.
+   | Variable | Value |
+   | --- | --- |
+   | `JWT_SECRET` | Long random secret (at least 32 characters) |
+   | `NODE_ENV` | `production` |
+   | `COOKIE_SAME_SITE` | `none` |
+   | `CORS_ORIGIN` | Exact Vercel production origin, e.g. `https://your-app.vercel.app` |
+   | `ALLOW_ATTACHMENTS` | `false` |
+   | `APP_TIMEZONE` | `Asia/Jakarta` |
 
-| Setting | Value |
-| --- | --- |
-| Runtime | Node |
-| Build command | `npm install && npm run prisma:generate && npm run build` |
-| Start command | `npm run start` |
-| Health check path | `/api/health` |
+   Do not copy database credentials or `JWT_SECRET` into Git, Vercel, or chat.
+4. Deploy. The build maps Netlify's `NETLIFY_DB_URL` to Prisma's required `DATABASE_URL`, generates Prisma Client, builds the API, then applies `backend/prisma/migrations` using `prisma migrate deploy`. The Express app runs as a Netlify Function through `serverless-http`; `/api/health` should return `200`.
 
-Environment variables (set them in Render, never in Git):
+The API uses Prisma's migration history, so do not add duplicate schema migrations under Netlify's native `netlify/database/migrations` directory. Future schema changes should remain backwards-compatible and be reviewed before production deployment.
 
-| Variable | Production value |
-| --- | --- |
-| `DATABASE_URL` | TLS MySQL-compatible URL from step 1 |
-| `PORT` | `4000` (Render injects its own; the app reads `PORT`) |
-| `CORS_ORIGIN` | `https://YOUR-FRONTEND.vercel.app` |
-| `JWT_SECRET` | Long random secret used as the session HMAC key |
-| `SESSION_COOKIE_NAME` | `tracking_saldo_session` |
-| `SESSION_TTL_HOURS` | `12` |
-| `LOGIN_RATE_LIMIT_MAX` | `5` |
-| `COOKIE_SAME_SITE` | `none` (frontend and API are on different sites) |
-| `NODE_ENV` | `production` (forces `secure` cookies) |
-| `APP_TIMEZONE` | `Asia/Jakarta` |
-| `ALLOW_ATTACHMENTS` | `false` until object storage is configured |
+## 2. Deploy the frontend to Vercel
 
-`app.set("trust proxy", 1)` is already enabled so `express-rate-limit` sees the client IP behind Render's proxy.
+1. Import the same repository and set **Root Directory** to `frontend`.
+2. Add the server-only variable `API_UPSTREAM_URL=https://YOUR-NETLIFY-SITE.netlify.app/api` for production and preview environments.
+3. Keep `NEXT_PUBLIC_API_URL=/api`. The browser calls the same-origin Vercel route; Next.js rewrites it to Netlify.
+4. Redeploy after setting the variable. Confirm the login flow works and the cookie is `HttpOnly; Secure; SameSite=None`.
 
-## 3. Frontend on Vercel
+No database URL or JWT secret belongs in Vercel. Set `CORS_ORIGIN` on Netlify to the exact Vercel origin.
 
-Import the repository and set the **Root Directory** to `frontend`.
+## 3. Copy the existing MySQL data (optional)
 
-| Variable | Value |
-| --- | --- |
-| `API_UPSTREAM_URL` | `https://YOUR-BACKEND.onrender.com/api` (server-only) |
-| `NEXT_PUBLIC_API_URL` | `/api` (default; browser calls the same-origin proxy) |
+The one-time migration preserves projects, catalogs, transactions, and admin password hashes. It deliberately omits sessions so everyone must sign in again. It never writes to the MySQL source, requires an empty PostgreSQL target, and defaults to a dry run.
 
-Next.js rewrites `/api/:path*` to `API_UPSTREAM_URL/:path*`, so the browser never needs to know the backend host and CORS is not involved in normal app traffic. No backend secrets belong in Vercel.
+1. After the Netlify database schema has been deployed, set `MYSQL_SOURCE_URL` to the existing MySQL URL and `POSTGRES_TARGET_URL` to the Netlify PostgreSQL URL in the local `backend/.env` (ignored by Git). Do not send either value over chat.
+2. From the repository root, generate the isolated legacy MySQL client and inspect the planned row counts:
 
-## 4. Admin bootstrap
+   ```powershell
+   npm --prefix backend run prisma:generate:mysql-migration
+   npm --prefix backend run db:migrate:mysql-to-postgres
+   ```
 
-There is no public signup endpoint. After the database is migrated, run exactly once against the production `DATABASE_URL`:
+3. If the source counts are expected and the destination is empty, run the explicit write:
 
-```bash
-cd backend
-npm run admin:create -- --email='admin@your-domain.com' --password='a-long-random-password'
-```
+   ```powershell
+   npm --prefix backend run db:migrate:mysql-to-postgres -- --apply
+   ```
 
-Store the credentials in a password manager/secret store. The command refuses to create a second admin and never prints the password.
+If the database is intentionally starting empty instead, create the first admin against the PostgreSQL URL using `npm --prefix backend run admin:create -- --email=... --password=...`.
 
-## 5. Post-deploy verification
+## 4. Verify deployment
 
-- `GET /api/health` → `200`.
-- `GET /api/projects` without cookie → `401`.
-- Login through `/login`, then `GET /api/auth/me` → admin email.
-- Create a project + income/expense catalogs + one transaction; verify dashboard KPIs and `/reports` totals match to 2 decimals.
-- Download an Excel export and confirm the five sheets and signed transaction total.
-- Logout, then retry a protected endpoint → `401`.
-- Confirm the session cookie has `HttpOnly; Secure; SameSite=None` and that CORS allows only the Vercel origin.
+- `GET https://YOUR-NETLIFY-SITE.netlify.app/api/health` returns `200`.
+- Login from the Vercel site, then confirm authenticated project/report requests work.
+- Check that unauthenticated protected API routes return `401`.
+- Create and inspect a test project/transaction, then remove the test data.
+- Confirm Netlify usage remains within the current free credit allowance and keep an independent database backup.
 
-## 6. Known production decisions
+## Deployment access
 
-- `npm audit` currently reports advisories in Prisma 6 CLI dependencies and ExcelJS/uuid that call for major upgrades. Upgrade only after compatibility testing (Prisma 7 / ExcelJS 3); do not force a breaking change without rerunning migrations, tests, and the export smoke.
-- Attachments are stored locally in development only. Keep `ALLOW_ATTACHMENTS=false` until an object-storage provider and signed URLs are implemented.
-- No balances are stored; all totals are recalculated from `Transaction` rows on every request. Preserve transaction history when archive/delete rules are changed.
+No Netlify/Vercel account connection, Git remote, or provider credentials are configured in this workspace. The repository and migration preparation can be completed locally, but the actual deploy requires connecting this repository to the user's Netlify and Vercel accounts. Do not share private keys or database credentials in chat.

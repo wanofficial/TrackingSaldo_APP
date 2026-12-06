@@ -20,6 +20,11 @@ export const metadata: Metadata = {
   description: "Kelola proyek, pemasukan, pengeluaran, dan laporan keuangan dalam satu tempat.",
 };
 
+// AuthProvider intentionally holds children until /auth/me resolves, so these
+// authenticated routes can briefly block on the session check. Opting out keeps
+// Next 16's instant-navigation validator from treating the dropped segment as a bug.
+export const instant = false;
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="id" className={jakarta.variable}>

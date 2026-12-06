@@ -18,9 +18,24 @@ const envSchema = z.object({
   COOKIE_SAME_SITE: z.enum(["lax", "strict", "none"]).default("lax"),
   APP_TIMEZONE: z.string().default("Asia/Jakarta"),
   NODE_ENV: z.string().default("development"),
+}).superRefine((value, context) => {
+  const weakSecret =
+    value.JWT_SECRET === "development-only-secret-change-me" ||
+    value.JWT_SECRET.startsWith("CHANGE_ME") ||
+    value.JWT_SECRET.length < 32;
+  if (value.NODE_ENV === "production" && weakSecret) {
+    context.addIssue({
+      code: "custom",
+      path: ["JWT_SECRET"],
+      message: "JWT_SECRET must be a long random secret in production",
+    });
+  }
 });
 
-export const env = envSchema.parse(process.env);
+export const env = envSchema.parse({
+  ...process.env,
+  DATABASE_URL: process.env.NETLIFY_DB_URL ?? process.env.DATABASE_URL,
+});
 
 export const allowedOrigins = env.CORS_ORIGIN.split(",")
   .map((origin) => origin.trim())

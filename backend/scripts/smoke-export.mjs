@@ -1,10 +1,9 @@
 import "dotenv/config";
 import ExcelJS from "exceljs";
-import { PrismaClient } from "@prisma/client";
+import { prisma } from "./prisma-client.mjs";
 import { smokeHeaders } from "./smoke-headers.mjs";
 
-const prisma = new PrismaClient();
-const base = "http://localhost:4000/api";
+const base = process.env.SMOKE_BASE_URL ?? "http://localhost:4000/api";
 
 async function jsonRequest(method, path, body) {
   const response = await fetch(`${base}${path}`, {
@@ -36,20 +35,25 @@ const created = { projects: [], catalogs: [], transactions: [] };
 try {
   const project = await jsonRequest("POST", "/projects", {
     code: "SMOKE-P7",
-    name: "Proyek Export Excel",
+    name: "Proyek Export",
   });
   expect(project.status, 201, "create project");
   const projectId = project.payload.data.id;
   created.projects.push(projectId);
 
   const income = await jsonRequest("POST", `/projects/${projectId}/catalogs`, {
-    name: "Pemasukan Export", type: "INCOME",
+    name: "Pemasukan Export",
+    type: "INCOME",
   });
+  expect(income.status, 201, "create income catalog");
   const incomeId = income.payload.data.id;
   created.catalogs.push(incomeId);
+
   const expense = await jsonRequest("POST", `/projects/${projectId}/catalogs`, {
-    name: "Pengeluaran Export", type: "EXPENSE",
+    name: "Pengeluaran Export",
+    type: "EXPENSE",
   });
+  expect(expense.status, 201, "create expense catalog");
   const expenseId = expense.payload.data.id;
   created.catalogs.push(expenseId);
 
@@ -71,6 +75,7 @@ try {
     created.transactions.push(response.payload.data.id);
   }
 
+  // Excel: five report sheets with reconciled totals.
   const response = await fetch(`${base}/reports/export?projectId=${projectId}`, {
     headers: smokeHeaders(),
   });
@@ -111,14 +116,47 @@ try {
   const catalogSheet = workbook.getWorksheet("Per Katalog");
   expect(catalogSheet.getCell("C2").value, 150000.5, "largest catalog total");
 
+  const projectSheet = workbook.getWorksheet("Per Proyek");
+  expect(projectSheet.getCell("E2").value, 130000.5, "project balance");
+
   const transactionSheet = workbook.getWorksheet("Transaksi");
-  expect(transactionSheet.rowCount, 4, "transaction rows including header");
-  const signedTotal = transactionSheet.getCell("F2").value + transactionSheet.getCell("F3").value + transactionSheet.getCell("F4").value;
+  expect(transactionSheet.rowCount, 5, "transaction rows including header and total");
+  const signedTotal =
+    transactionSheet.getCell("F2").value +
+    transactionSheet.getCell("F3").value +
+    transactionSheet.getCell("F4").value;
   expect(Math.round(signedTotal * 100) / 100, 130000.5, "signed transaction total");
+  expect(transactionSheet.getCell("F5").value, 130000.5, "transaction total row");
 
-  expect((await jsonRequest("GET", "/reports/export?from=2026-05-01&to=2026-01-01")).status, 400, "invalid range rejected");
+  // PDF: same filters, correct content type and a valid PDF signature.
+  const pdfResponse = await fetch(
+    `${base}/reports/export/pdf?projectId=${projectId}`,
+    { headers: smokeHeaders() },
+  );
+  console.log(`GET /reports/export/pdf -> ${pdfResponse.status}`);
+  expect(pdfResponse.status, 200, "pdf export status");
+  expect(pdfResponse.headers.get("content-type"), "application/pdf", "pdf content type");
+  expect(
+    pdfResponse.headers.get("content-disposition")?.includes(".pdf"),
+    true,
+    "pdf filename",
+  );
+  const pdfBuffer = Buffer.from(await pdfResponse.arrayBuffer());
+  expect(pdfBuffer.subarray(0, 4).toString(), "%PDF", "pdf signature");
+  expect(pdfBuffer.length > 1000, true, "pdf has content");
 
-  console.log("Excel export smoke test passed.");
+  expect(
+    (await jsonRequest("GET", "/reports/export?from=2026-05-01&to=2026-01-01")).status,
+    400,
+    "invalid range rejected",
+  );
+  expect(
+    (await jsonRequest("GET", "/reports/export/pdf?from=2026-05-01&to=2026-01-01")).status,
+    400,
+    "invalid pdf range rejected",
+  );
+
+  console.log("Excel and PDF export smoke tests passed.");
 } finally {
   if (created.transactions.length) {
     await prisma.transaction.deleteMany({ where: { id: { in: created.transactions } } });

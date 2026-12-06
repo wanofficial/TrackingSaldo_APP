@@ -1,6 +1,6 @@
 import { Prisma, type Project } from "@prisma/client";
 import { prisma } from "../config/prisma";
-import { conflict, notFound } from "../utils/errors";
+import { badRequest, conflict, notFound } from "../utils/errors";
 import type {
   ListProjectsResult,
   ProjectDetail,
@@ -105,8 +105,7 @@ function withSummary(
 async function ensureCodeIsAvailable(code: string, exceptId?: string) {
   const existing = await prisma.project.findFirst({
     where: {
-      // MySQL's utf8mb4_unicode_ci collation makes equality comparisons case-insensitive.
-      code: { equals: code },
+      code: { equals: code, mode: "insensitive" },
       ...(exceptId ? { id: { not: exceptId } } : {}),
     },
     select: { id: true },
@@ -119,14 +118,18 @@ export const projectService = {
     const where: Prisma.ProjectWhereInput = {};
     if (filters.search) {
       where.OR = [
-        { code: { contains: filters.search } },
-        { name: { contains: filters.search } },
-        { description: { contains: filters.search } },
+        { code: { contains: filters.search, mode: "insensitive" } },
+        { name: { contains: filters.search, mode: "insensitive" } },
+        { description: { contains: filters.search, mode: "insensitive" } },
       ];
     }
     if (filters.status) where.status = filters.status;
 
-    const orderBy = { [filters.sortBy]: filters.sortOrder } as Prisma.ProjectOrderByWithRelationInput;
+    // A unique tiebreaker keeps LIMIT/OFFSET pages stable when sort values repeat.
+    const orderBy = [
+      { [filters.sortBy]: filters.sortOrder },
+      { id: "asc" },
+    ] as Prisma.ProjectOrderByWithRelationInput[];
     const [projects, total] = await prisma.$transaction([
       prisma.project.findMany({
         where,
@@ -149,7 +152,7 @@ export const projectService = {
         page: filters.page,
         limit: filters.limit,
         total,
-        totalPages: Math.max(1, Math.ceil(total / filters.limit)),
+        totalPages: Math.ceil(total / filters.limit),
       },
     };
   },
@@ -163,7 +166,7 @@ export const projectService = {
       catalogCounts([id]),
       prisma.transaction.findMany({
         where: { projectId: id },
-        orderBy: [{ transactionDate: "desc" }, { createdAt: "desc" }],
+        orderBy: [{ transactionDate: "desc" }, { createdAt: "desc" }, { id: "asc" }],
         take: 5,
         select: {
           id: true,
@@ -182,7 +185,7 @@ export const projectService = {
       type: item.type,
       amount: item.amount.toFixed(2),
       transactionDate: dateOnly(item.transactionDate)!,
-      catalogName: item.catalog.name,
+      catalogName: item.catalog?.name ?? null,
     }));
 
     return { ...withSummary(project, aggregates, catalogs), recentTransactions };
@@ -206,6 +209,22 @@ export const projectService = {
   async updateProject(id: string, input: UpdateProjectInput): Promise<ProjectWithSummary> {
     const existing = await prisma.project.findUnique({ where: { id } });
     if (!existing) throw notFound("Proyek tidak ditemukan.");
+
+    // Archived projects are read-only; the only allowed PUT is reactivation.
+    const changingFields = Object.keys(input);
+    const isReactivation = changingFields.length === 1 && input.status === "ACTIVE";
+    if (existing.status === "ARCHIVED" && !isReactivation) {
+      throw conflict("Proyek diarsipkan bersifat read-only. Aktifkan kembali proyek untuk mengubahnya.");
+    }
+
+    // The request body is partial, so validate the range after merging with
+    // the persisted values. Otherwise PUT { startDate } can persist start > end.
+    const start = input.startDate !== undefined ? input.startDate : dateOnly(existing.startDate);
+    const end = input.endDate !== undefined ? input.endDate : dateOnly(existing.endDate);
+    if (start && end && end < start) {
+      throw badRequest("Tanggal akhir tidak boleh sebelum tanggal mulai.");
+    }
+
     if (input.code) await ensureCodeIsAvailable(input.code, id);
 
     const project = await prisma.project.update({
@@ -229,11 +248,18 @@ export const projectService = {
     return withSummary(project, aggregates, catalogs);
   },
 
-  async setStatus(id: string, status: "ACTIVE" | "COMPLETED" | "ARCHIVED") {
+  async setStatus(
+    id: string,
+    status: "ACTIVE" | "COMPLETED" | "ARCHIVED",
+  ): Promise<ProjectWithSummary> {
     const existing = await prisma.project.findUnique({ where: { id }, select: { id: true } });
     if (!existing) throw notFound("Proyek tidak ditemukan.");
     const project = await prisma.project.update({ where: { id }, data: { status } });
-    return serialize(project);
+    const [aggregates, catalogs] = await Promise.all([
+      aggregateFor([id]),
+      catalogCounts([id]),
+    ]);
+    return withSummary(project, aggregates, catalogs);
   },
 
   async deleteProject(id: string): Promise<{ id: string }> {
@@ -242,6 +268,9 @@ export const projectService = {
       include: { _count: { select: { transactions: true } } },
     });
     if (!project) throw notFound("Proyek tidak ditemukan.");
+    if (project.status === "ARCHIVED") {
+      throw conflict("Proyek diarsipkan bersifat read-only. Aktifkan kembali proyek untuk menghapusnya.");
+    }
     if (project._count.transactions > 0) {
       throw conflict("Proyek memiliki riwayat transaksi dan tidak dapat dihapus.");
     }

@@ -24,4 +24,8 @@ export const reportController = {
   async export(_req: Request, res: Response) {
     await exportService.streamWorkbook(res, res.locals.query as ReportFilters);
   },
+
+  async exportPdf(_req: Request, res: Response) {
+    await exportService.streamPdf(res, res.locals.query as ReportFilters);
+  },
 };

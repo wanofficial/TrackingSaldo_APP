@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { invalidateFinancialData } from "@/lib/cache";
 import { transactionService } from "@/services/transaction.service";
 import type { TransactionInput, TransactionListParams } from "@/types/transaction";
 
@@ -12,9 +13,7 @@ const keys = {
 };
 
 function invalidateRelated(queryClient: ReturnType<typeof useQueryClient>) {
-  queryClient.invalidateQueries({ queryKey: keys.all });
-  // Catalog and project summary keys all start with "projects".
-  queryClient.invalidateQueries({ queryKey: ["projects"] });
+  void invalidateFinancialData(queryClient);
 }
 
 export function useTransactions(params: TransactionListParams, enabled = true) {

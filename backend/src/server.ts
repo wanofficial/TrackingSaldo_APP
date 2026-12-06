@@ -8,9 +8,9 @@ async function bootstrap() {
   try {
     await prisma.$queryRaw`SELECT 1`;
     const database = new URL(env.DATABASE_URL).pathname.replace(/^\//, "") || "unknown";
-    console.log(`MySQL connected: ${database}`);
+    console.log(`PostgreSQL connected: ${database}`);
   } catch (error) {
-    console.error("MySQL connection failed:", error);
+    console.error("PostgreSQL connection failed:", error);
     process.exit(1);
   }
 

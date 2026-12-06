@@ -10,7 +10,10 @@ import type {
 function toFormData(input: TransactionInput, file?: File | null): FormData {
   const formData = new FormData();
   for (const [key, value] of Object.entries(input)) {
-    if (value !== undefined && value !== null) formData.append(key, String(value));
+    if (value === undefined) continue;
+    // null (e.g. clearing the optional catalog) must be sent as an empty field
+    // so the validator can tell it apart from an omitted field on update.
+    formData.append(key, value === null ? "" : String(value));
   }
   if (file) formData.append("attachment", file);
   return formData;

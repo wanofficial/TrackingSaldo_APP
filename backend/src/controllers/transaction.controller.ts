@@ -1,6 +1,7 @@
 import path from "node:path";
 import type { Request, Response } from "express";
 import { sendSuccess } from "../utils/api-response";
+import { badRequest } from "../utils/errors";
 import { routeParam } from "../utils/request";
 import { transactionService } from "../services/transaction.service";
 import type {
@@ -30,7 +31,15 @@ export const transactionController = {
 
   async update(req: Request, res: Response) {
     const input = res.locals.body as UpdateTransactionInput;
-    const attachmentPath = req.file ? path.basename(req.file.path) : undefined;
+    if (req.file && input.clearAttachment) {
+      throw badRequest("Lampiran tidak dapat diunggah dan dihapus dalam satu permintaan.");
+    }
+    // undefined = keep the existing file, null = explicitly remove it.
+    const attachmentPath = req.file
+      ? path.basename(req.file.path)
+      : input.clearAttachment
+        ? null
+        : undefined;
     const transaction = await transactionService.updateTransaction(
       routeParam(req, "id"),
       input,

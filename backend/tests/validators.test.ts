@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { loginSchema } from "../src/validators/auth.validator";
 import { reportFilterSchema } from "../src/validators/report.validator";
+import {
+  createTransactionSchema,
+  updateTransactionSchema,
+} from "../src/validators/transaction.validator";
 
 describe("reportFilterSchema", () => {
   it("accepts valid filters and trims search text", () => {
@@ -38,5 +42,42 @@ describe("loginSchema", () => {
     expect(loginSchema.safeParse({ email: "admin@example.com", password: "short" }).success).toBe(
       false,
     );
+  });
+});
+
+describe("transaction catalog validation", () => {
+  const base = {
+    projectId: "project-1",
+    type: "INCOME" as const,
+    transactionDate: "2026-01-01",
+    amount: "100.00",
+    description: "Tanpa katalog",
+  };
+
+  it("accepts a transaction without a catalog", () => {
+    const result = createTransactionSchema.safeParse({ ...base, catalogId: null });
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.catalogId).toBeNull();
+  });
+
+  it("normalizes an empty multipart catalog field to null", () => {
+    const result = createTransactionSchema.safeParse({ ...base, catalogId: "" });
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.catalogId).toBeNull();
+  });
+
+  it("rejects an empty amount without throwing a DecimalError", () => {
+    const result = createTransactionSchema.safeParse({ ...base, amount: "" });
+    expect(result.success).toBe(false);
+  });
+
+  it("distinguishes clearing a catalog from omitting it on update", () => {
+    const cleared = updateTransactionSchema.safeParse({ catalogId: null });
+    expect(cleared.success).toBe(true);
+    if (cleared.success) expect(cleared.data.catalogId).toBeNull();
+
+    const omitted = updateTransactionSchema.safeParse({ amount: "200.00" });
+    expect(omitted.success).toBe(true);
+    if (omitted.success) expect(omitted.data.catalogId).toBeUndefined();
   });
 });

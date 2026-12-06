@@ -14,13 +14,14 @@ import {
   Trash2,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { projectStatusLabels, projectStatusStyles } from "@/constants/project";
 import { useDeleteProject, useProject, useProjectStatus } from "@/hooks/useProjects";
 import { formatCurrency, formatDate, formatDateTime } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClassName } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ErrorState, LoadingState } from "@/components/ui/feedback";
 import { ConfirmModal } from "@/components/ui/modal";
@@ -28,6 +29,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { StatCard } from "@/components/ui/stat-card";
 
 export function ProjectDetail({ id }: { id: string }) {
+  const router = useRouter();
   const query = useProject(id);
   const remove = useDeleteProject();
   const [pendingDelete, setPendingDelete] = useState(false);
@@ -49,39 +51,61 @@ export function ProjectDetail({ id }: { id: string }) {
         description={project.description ?? "Proyek tanpa deskripsi."}
         actions={
           <>
-            <Link href="/projects">
-              <Button variant="ghost" size="sm">
-                <ArrowLeft className="h-4 w-4" />
-                Kembali
-              </Button>
+            <Link
+              href="/projects"
+              className={buttonClassName({ variant: "ghost", size: "sm" })}
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Kembali
             </Link>
-            <Link href={`/projects/${id}/catalogs`}>
-              <Button variant="outline" size="sm">
-                <FolderTree className="h-4 w-4" />
-                Kelola Katalog
-              </Button>
+            <Link
+              href={`/projects/${id}/catalogs`}
+              className={buttonClassName({ variant: "outline", size: "sm" })}
+            >
+              <FolderTree className="h-4 w-4" />
+              Kelola Katalog
             </Link>
-            <Link href={`/transactions?projectId=${id}`}>
-              <Button variant="outline" size="sm">
-                <ArrowLeftRight className="h-4 w-4" />
-                Transaksi
-              </Button>
-            </Link>
-            <Link href={`/projects/${id}/edit`}>
-              <Button variant="outline" size="sm">
-                <Pencil className="h-4 w-4" />
-                Ubah
-              </Button>
+            <Link
+              href={`/transactions?projectId=${id}`}
+              className={buttonClassName({ variant: "outline", size: "sm" })}
+            >
+              <ArrowLeftRight className="h-4 w-4" />
+              Transaksi
             </Link>
             {project.status !== "ARCHIVED" && (
+              <Link
+                href={`/projects/${id}/edit`}
+                className={buttonClassName({ variant: "outline", size: "sm" })}
+              >
+                <Pencil className="h-4 w-4" />
+                Ubah
+              </Link>
+            )}
+            {project.status === "ARCHIVED" ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={setStatus.isPending}
+                onClick={() => {
+                  setStatus.mutate("ACTIVE", {
+                    onSuccess: () => query.refetch(),
+                    onError: (error) => toast.error(error.message),
+                  });
+                }}
+              >
+                Aktifkan kembali
+              </Button>
+            ) : (
               <Button variant="secondary" size="sm" onClick={() => setPendingArchive(true)}>
                 Arsipkan
               </Button>
             )}
-            <Button variant="outline" size="sm" onClick={() => setPendingDelete(true)}>
-              <Trash2 className="h-4 w-4" />
-              Hapus
-            </Button>
+            {project.status !== "ARCHIVED" && (
+              <Button variant="outline" size="sm" onClick={() => setPendingDelete(true)}>
+                <Trash2 className="h-4 w-4" />
+                Hapus
+              </Button>
+            )}
           </>
         }
       />
@@ -160,7 +184,9 @@ export function ProjectDetail({ id }: { id: string }) {
                           {formatDate(transaction.transactionDate)}
                         </td>
                         <td className="py-3 font-medium text-ink">{transaction.description}</td>
-                        <td className="py-3 text-xs text-muted">{transaction.catalogName}</td>
+                        <td className="py-3 text-xs text-muted">
+                          {transaction.catalogName ?? "Tanpa katalog"}
+                        </td>
                         <td
                           className={`py-3 text-right font-semibold tabular-nums ${
                             transaction.type === "INCOME" ? "text-income" : "text-expense"
@@ -237,7 +263,7 @@ export function ProjectDetail({ id }: { id: string }) {
           remove.mutate(id, {
             onSuccess: () => {
               setPendingDelete(false);
-              window.location.href = "/projects";
+              router.replace("/projects");
             },
             onError: (error) => toast.error(error.message),
           });

@@ -1,0 +1,17 @@
+[build]
+  command = "export DATABASE_URL=\"$NETLIFY_DB_URL\" && npm run prisma:generate && npm run build && npm run prisma:migrate:deploy"
+  publish = "public"
+  functions = "netlify/functions"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[functions]
+  node_bundler = "esbuild"
+  external_node_modules = ["@prisma/client", "prisma"]
+
+[[redirects]]
+  from = "/api/*"
+  to = "/.netlify/functions/api/:splat"
+  status = 200
+  force = true

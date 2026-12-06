@@ -3,6 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
+import { toast } from "sonner";
 import {
   createContext,
   useCallback,
@@ -11,7 +12,7 @@ import {
   useMemo,
   type ReactNode,
 } from "react";
-import { useLogin, useLogout, useMe } from "@/hooks/useAuth";
+import { clearSession, useLogin, useLogout, useMe } from "@/hooks/useAuth";
 import { setUnauthorizedHandler } from "@/lib/api";
 import type { AdminIdentity } from "@/types/auth";
 
@@ -36,27 +37,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const queryClient = useQueryClient();
   const me = useMe();
-  const loginMutation = useLogin();
-  const logoutMutation = useLogout();
+  const { mutateAsync: loginRequest } = useLogin();
+  const { mutateAsync: logoutRequest } = useLogout();
 
   const isLoginPage = pathname === "/login";
   const admin = me.data ?? null;
 
   const login = useCallback(
     async (email: string, password: string) => {
-      await loginMutation.mutateAsync({ email, password });
+      await loginRequest({ email, password });
     },
-    [loginMutation],
+    [loginRequest],
   );
 
   const logout = useCallback(async () => {
-    await logoutMutation.mutateAsync();
-    router.replace("/login");
-  }, [logoutMutation, router]);
+    try {
+      await logoutRequest();
+    } catch {
+      // Even when the server call fails, do not leave stale private data cached.
+      toast.error("Gagal mengakhiri sesi di server. Data lokal tetap dibersihkan.");
+    } finally {
+      clearSession(queryClient);
+      router.replace("/login");
+    }
+  }, [logoutRequest, queryClient, router]);
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
-      queryClient.setQueryData(["auth", "me"], null);
+      clearSession(queryClient);
       if (window.location.pathname !== "/login") router.replace("/login");
     });
     return () => setUnauthorizedHandler(null);

@@ -36,6 +36,10 @@ function SidebarContent({
     sortOrder: "desc",
   });
   const firstProjectId = projectsQuery.data?.items[0]?.id;
+  // Katalog has no target until an active project exists. Rendering it with the
+  // fallback href would create a second link to /projects alongside "Projects".
+  const visibleItems = (items: NavItem[]) =>
+    items.filter((item) => item.dynamic !== "firstProjectCatalogs" || Boolean(firstProjectId));
   const resolveHref = (item: NavItem) =>
     item.dynamic === "firstProjectCatalogs" && firstProjectId
       ? `/projects/${firstProjectId}/catalogs`
@@ -67,13 +71,13 @@ function SidebarContent({
               </p>
             )}
             <div className="space-y-1">
-              {group.items.map((item) => {
+              {visibleItems(group.items).map((item) => {
                 const href = resolveHref(item);
                 const active = isActive(href);
                 const Icon = item.icon;
                 return (
                   <Link
-                    key={item.href}
+                    key={`${group.label}:${item.label}`}
                     href={href}
                     title={collapsed ? item.label : undefined}
                     className={cn(

@@ -23,9 +23,9 @@ export function buildTransactionWhere(filters: TransactionFilterValues): Prisma.
   }
   if (filters.search) {
     where.OR = [
-      { description: { contains: filters.search } },
-      { catalog: { name: { contains: filters.search } } },
-      { project: { name: { contains: filters.search } } },
+      { description: { contains: filters.search, mode: "insensitive" } },
+      { catalog: { name: { contains: filters.search, mode: "insensitive" } } },
+      { project: { name: { contains: filters.search, mode: "insensitive" } } },
     ];
   }
   return where;

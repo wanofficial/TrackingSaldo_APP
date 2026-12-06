@@ -44,7 +44,7 @@ function serialize(transaction: TransactionWithRelations): TransactionWithNames 
     createdAt: transaction.createdAt.toISOString(),
     updatedAt: transaction.updatedAt.toISOString(),
     projectName: transaction.project.name,
-    catalogName: transaction.catalog.name,
+    catalogName: transaction.catalog?.name ?? null,
   };
 }
 
@@ -62,8 +62,14 @@ function totalsFrom(groups: Array<{ type: "INCOME" | "EXPENSE"; _sum: { amount: 
   };
 }
 
-async function requireContext(projectId: string, catalogId: string, type: "INCOME" | "EXPENSE", mutable: boolean) {
-  const project = await prisma.project.findUnique({
+async function requireContext(
+  projectId: string,
+  catalogId: string | null,
+  type: "INCOME" | "EXPENSE",
+  mutable: boolean,
+  db: Pick<typeof prisma, "project" | "catalog" | "transaction"> = prisma,
+) {
+  const project = await db.project.findUnique({
     where: { id: projectId },
     select: { id: true, status: true },
   });
@@ -72,15 +78,27 @@ async function requireContext(projectId: string, catalogId: string, type: "INCOM
     throw conflict("Proyek diarsipkan tidak dapat menerima atau mengubah transaksi.");
   }
 
-  const catalog = await prisma.catalog.findUnique({ where: { id: catalogId } });
-  if (!catalog || catalog.projectId !== projectId) {
-    throw badRequest("Katalog tidak sesuai dengan proyek yang dipilih.");
+  // A transaction is allowed without a catalog; project rules above still apply.
+  if (catalogId) {
+    const catalog = await db.catalog.findUnique({ where: { id: catalogId } });
+    if (!catalog || catalog.projectId !== projectId) {
+      throw badRequest("Katalog tidak sesuai dengan proyek yang dipilih.");
+    }
+    if (catalog.type !== type) {
+      throw badRequest("Jenis transaksi tidak sesuai dengan jenis katalog.");
+    }
+    if (mutable && catalog.status !== "ACTIVE") {
+      throw conflict("Katalog nonaktif tidak dapat digunakan untuk transaksi.");
+    }
   }
-  if (catalog.type !== type) {
-    throw badRequest("Jenis transaksi tidak sesuai dengan jenis katalog.");
-  }
-  if (mutable && catalog.status !== "ACTIVE") {
-    throw conflict("Katalog nonaktif tidak dapat digunakan untuk transaksi.");
+
+  // Global business rule: an expense needs at least one income record somewhere.
+  // Amount/balance is intentionally not enforced; deletion is also not blocked.
+  if (mutable && type === "EXPENSE") {
+    const incomeCount = await db.transaction.count({ where: { type: "INCOME" } });
+    if (incomeCount === 0) {
+      throw conflict("Pengeluaran belum dapat dicatat karena belum ada transaksi pemasukan.");
+    }
   }
 }
 
@@ -100,7 +118,10 @@ export const transactionService = {
     const [items, total, groups] = await Promise.all([
       prisma.transaction.findMany({
         where,
-        orderBy: { [filters.sortBy]: filters.sortOrder } as Prisma.TransactionOrderByWithRelationInput,
+        orderBy: [
+          { [filters.sortBy]: filters.sortOrder },
+          { id: "asc" },
+        ] as Prisma.TransactionOrderByWithRelationInput[],
         skip: (filters.page - 1) * filters.limit,
         take: filters.limit,
         include: {
@@ -122,17 +143,20 @@ export const transactionService = {
         page: filters.page,
         limit: filters.limit,
         total,
-        totalPages: Math.max(1, Math.ceil(total / filters.limit)),
+        totalPages: Math.ceil(total / filters.limit),
         summary: totalsFrom(groups),
       },
     };
   },
 
-  /** Unpaginated rows for Excel export, capped to protect memory. */
+  /** Unpaginated rows for Excel/PDF export, capped to protect memory. */
   async exportRows(filters: ListTransactionsQuery): Promise<TransactionWithNames[]> {
     const rows = await prisma.transaction.findMany({
       where: buildTransactionWhere(filters),
-      orderBy: [{ transactionDate: "desc" }, { createdAt: "desc" }],
+      orderBy: [
+        { [filters.sortBy]: filters.sortOrder },
+        { id: "asc" },
+      ] as Prisma.TransactionOrderByWithRelationInput[],
       take: EXPORT_MAX_ROWS,
       include: {
         project: { select: { name: true } },
@@ -173,23 +197,32 @@ export const transactionService = {
     input: CreateTransactionInput,
     attachmentPath: string | null,
   ): Promise<TransactionWithNames> {
-    await requireContext(input.projectId, input.catalogId, input.type, true);
-    const transaction = await prisma.transaction.create({
-      data: {
-        projectId: input.projectId,
-        catalogId: input.catalogId,
-        type: input.type,
-        transactionDate: new Date(`${input.transactionDate}T00:00:00Z`),
-        amount: new Prisma.Decimal(input.amount),
-        description: input.description,
-        attachmentPath,
-      },
-      include: {
-        project: { select: { name: true } },
-        catalog: { select: { name: true } },
-      },
-    });
-    return serialize(transaction);
+    try {
+      // Re-check the project/catalog context in the same transaction as the write.
+      const transaction = await prisma.$transaction(async (tx) => {
+        await requireContext(input.projectId, input.catalogId ?? null, input.type, true, tx);
+        return tx.transaction.create({
+          data: {
+            projectId: input.projectId,
+            catalogId: input.catalogId ?? null,
+            type: input.type,
+            transactionDate: new Date(`${input.transactionDate}T00:00:00Z`),
+            amount: new Prisma.Decimal(input.amount),
+            description: input.description,
+            attachmentPath,
+          },
+          include: {
+            project: { select: { name: true } },
+            catalog: { select: { name: true } },
+          },
+        });
+      });
+      return serialize(transaction);
+    } catch (error) {
+      // Multer has already written the file; never leave an orphan behind.
+      await removeAttachmentFile(attachmentPath);
+      throw error;
+    }
   },
 
   async updateTransaction(
@@ -197,37 +230,52 @@ export const transactionService = {
     input: UpdateTransactionInput,
     attachmentPath: string | null | undefined,
   ): Promise<TransactionWithNames> {
-    const existing = await prisma.transaction.findUnique({ where: { id } });
-    if (!existing) throw notFound("Transaksi tidak ditemukan.");
+    try {
+      const { transaction, previousPath } = await prisma.$transaction(async (tx) => {
+        const existing = await tx.transaction.findUnique({ where: { id } });
+        if (!existing) throw notFound("Transaksi tidak ditemukan.");
 
-    const projectId = input.projectId ?? existing.projectId;
-    const catalogId = input.catalogId ?? existing.catalogId;
-    const type = input.type ?? existing.type;
-    await requireContext(projectId, catalogId, type, true);
+        const projectId = input.projectId ?? existing.projectId;
+        // null explicitly clears the catalog; undefined keeps the existing one.
+        const catalogId =
+          input.catalogId !== undefined ? input.catalogId : existing.catalogId;
+        const type = input.type ?? existing.type;
+        await requireContext(projectId, catalogId, type, true, tx);
 
-    const transaction = await prisma.transaction.update({
-      where: { id },
-      data: {
-        ...(input.projectId !== undefined ? { projectId } : {}),
-        ...(input.catalogId !== undefined ? { catalogId } : {}),
-        ...(input.type !== undefined ? { type } : {}),
-        ...(input.transactionDate !== undefined
-          ? { transactionDate: new Date(`${input.transactionDate}T00:00:00Z`) }
-          : {}),
-        ...(input.amount !== undefined ? { amount: new Prisma.Decimal(input.amount) } : {}),
-        ...(input.description !== undefined ? { description: input.description } : {}),
-        ...(attachmentPath !== undefined ? { attachmentPath } : {}),
-      },
-      include: {
-        project: { select: { name: true } },
-        catalog: { select: { name: true } },
-      },
-    });
+        const updated = await tx.transaction.update({
+          where: { id },
+          data: {
+            ...(input.projectId !== undefined ? { projectId } : {}),
+            ...(input.catalogId !== undefined ? { catalogId } : {}),
+            ...(input.type !== undefined ? { type } : {}),
+            ...(input.transactionDate !== undefined
+              ? { transactionDate: new Date(`${input.transactionDate}T00:00:00Z`) }
+              : {}),
+            ...(input.amount !== undefined ? { amount: new Prisma.Decimal(input.amount) } : {}),
+            ...(input.description !== undefined ? { description: input.description } : {}),
+            ...(attachmentPath !== undefined ? { attachmentPath } : {}),
+          },
+          include: {
+            project: { select: { name: true } },
+            catalog: { select: { name: true } },
+          },
+        });
+        return { transaction: updated, previousPath: existing.attachmentPath };
+      });
 
-    if (attachmentPath && existing.attachmentPath) {
-      await removeAttachmentFile(existing.attachmentPath);
+      // A new file or an explicit clear (null) replaces the old attachment.
+      if (
+        attachmentPath !== undefined &&
+        previousPath &&
+        previousPath !== attachmentPath
+      ) {
+        await removeAttachmentFile(previousPath);
+      }
+      return serialize(transaction);
+    } catch (error) {
+      await removeAttachmentFile(attachmentPath ?? null);
+      throw error;
     }
-    return serialize(transaction);
   },
 
   async deleteTransaction(id: string): Promise<{ id: string }> {

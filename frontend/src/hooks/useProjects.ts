@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { invalidateFinancialData } from "@/lib/cache";
 import { projectService } from "@/services/project.service";
 import type { ProjectInput, ProjectListParams, ProjectStatus } from "@/types/project";
 
@@ -31,7 +32,7 @@ export function useCreateProject() {
   return useMutation({
     mutationFn: (input: ProjectInput) => projectService.create(input),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: keys.all });
+      void invalidateFinancialData(queryClient);
       toast.success("Proyek berhasil dibuat.");
     },
   });
@@ -42,7 +43,7 @@ export function useUpdateProject(id: string) {
   return useMutation({
     mutationFn: (input: Partial<ProjectInput>) => projectService.update(id, input),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: keys.all });
+      void invalidateFinancialData(queryClient);
       queryClient.invalidateQueries({ queryKey: keys.detail(id) });
       toast.success("Proyek berhasil diperbarui.");
     },
@@ -54,7 +55,7 @@ export function useProjectStatus(id: string) {
   return useMutation({
     mutationFn: (status: ProjectStatus) => projectService.setStatus(id, status),
     onSuccess: (_data, status) => {
-      queryClient.invalidateQueries({ queryKey: keys.all });
+      void invalidateFinancialData(queryClient);
       queryClient.invalidateQueries({ queryKey: keys.detail(id) });
       toast.success(`Status proyek diubah menjadi ${status}.`);
     },
@@ -66,7 +67,7 @@ export function useDeleteProject() {
   return useMutation({
     mutationFn: (id: string) => projectService.remove(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: keys.all });
+      void invalidateFinancialData(queryClient);
       toast.success("Proyek berhasil dihapus.");
     },
   });

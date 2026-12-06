@@ -1,7 +1,5 @@
 import "dotenv/config";
-import { PrismaClient } from "@prisma/client";
-
-const prisma = new PrismaClient();
+import { prisma } from "./prisma-client.mjs";
 const base = "http://localhost:4000/api";
 const email = process.env.SMOKE_ADMIN_EMAIL;
 const password = process.env.SMOKE_ADMIN_PASSWORD;

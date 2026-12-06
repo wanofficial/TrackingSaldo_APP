@@ -47,15 +47,13 @@ function monthRange(start: string, end: string): string[] {
   const months: string[] = [];
   let year = startYear!;
   let month = startMonth!;
-  let guard = 0;
-  while ((year < endYear! || (year === endYear! && month <= endMonth!)) && guard < 240) {
+  while (year < endYear! || (year === endYear! && month <= endMonth!)) {
     months.push(`${year}-${String(month).padStart(2, "0")}`);
     month += 1;
     if (month > 12) {
       month = 1;
       year += 1;
     }
-    guard += 1;
   }
   return months;
 }
@@ -92,15 +90,18 @@ export const reportService = {
       buckets.set(month, bucket);
     }
 
-    const months = buckets.size
-      ? monthRange([...buckets.keys()].sort()[0]!, [...buckets.keys()].sort().at(-1)!)
-      : filters.from && filters.to
-        ? monthRange(filters.from.slice(0, 7), filters.to.slice(0, 7))
-        : filters.from
-          ? [filters.from.slice(0, 7)]
-          : filters.to
-            ? [filters.to.slice(0, 7)]
-            : [];
+    // Explicit date bounds define the axis; data months are only a fallback.
+    // This keeps zero-transaction months visible at both ends of the range.
+    const dataMonths = [...buckets.keys()].sort();
+    const start = filters.from?.slice(0, 7) ?? dataMonths[0];
+    const end = filters.to?.slice(0, 7) ?? dataMonths.at(-1);
+    const months = start && end
+      ? monthRange(start, end)
+      : start
+        ? [start]
+        : end
+          ? [end]
+          : [];
 
     return months.map((month) => ({
       month,
@@ -110,21 +111,40 @@ export const reportService = {
 
   async byCatalog(filters: ReportFilters): Promise<CatalogReportRow[]> {
     const groups = await prisma.transaction.groupBy({
-      by: ["catalogId"],
+      by: ["catalogId", "type"],
       where: buildTransactionWhere(filters),
       _sum: { amount: true },
       _count: { _all: true },
     });
     if (groups.length === 0) return [];
 
-    const catalogs = await prisma.catalog.findMany({
-      where: { id: { in: groups.map((group) => group.catalogId) } },
-      select: { id: true, name: true, type: true },
-    });
+    const catalogIds = groups
+      .map((group) => group.catalogId)
+      .filter((id): id is string => id !== null);
+    const catalogs = catalogIds.length
+      ? await prisma.catalog.findMany({
+          where: { id: { in: [...new Set(catalogIds)] } },
+          select: { id: true, name: true, type: true },
+        })
+      : [];
     const byId = new Map(catalogs.map((catalog) => [catalog.id, catalog]));
 
     return groups
       .flatMap((group) => {
+        const totalAmount = (group._sum.amount ?? ZERO).toFixed(2);
+        const transactionCount = group._count._all;
+        // Catalog-less transactions still belong in the breakdown, split by flow type.
+        if (!group.catalogId) {
+          return [
+            {
+              catalogId: `tanpa-katalog-${group.type}`,
+              name: "Tanpa katalog",
+              type: group.type,
+              totalAmount,
+              transactionCount,
+            },
+          ];
+        }
         const catalog = byId.get(group.catalogId);
         if (!catalog) return [];
         return [
@@ -132,8 +152,8 @@ export const reportService = {
             catalogId: catalog.id,
             name: catalog.name,
             type: catalog.type,
-            totalAmount: (group._sum.amount ?? ZERO).toFixed(2),
-            transactionCount: group._count._all,
+            totalAmount,
+            transactionCount,
           },
         ];
       })
@@ -152,6 +172,7 @@ export const reportService = {
     const projects = await prisma.project.findMany({
       where: { id: { in: [...new Set(groups.map((group) => group.projectId))] } },
       select: { id: true, code: true, name: true },
+      orderBy: [{ code: "asc" }],
     });
     const byId = new Map(projects.map((project) => [project.id, project]));
     const buckets = new Map<string, Bucket>();

@@ -1,22 +1,16 @@
 "use client";
 
-import { format } from "date-fns";
-import { id as idLocale } from "date-fns/locale";
 import { Bell, ChevronRight, LogOut, Menu, Plus } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth/AuthProvider";
 import { routeTitles } from "@/constants/navigation";
+import { useTodayLabel } from "@/hooks/useClientTime";
 
 export function Topbar({ onOpenMobile }: { onOpenMobile: () => void }) {
   const pathname = usePathname();
   const { admin, logout } = useAuth();
-  const [today, setToday] = useState("");
-
-  useEffect(() => {
-    setToday(format(new Date(), "EEEE, dd MMMM yyyy", { locale: idLocale }));
-  }, []);
+  const today = useTodayLabel();
 
   const projectRoute = pathname.match(/^\/projects\/([^/]+)(\/(catalogs|edit))?/);
   const dynamicMatch =

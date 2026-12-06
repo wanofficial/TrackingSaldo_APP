@@ -9,8 +9,9 @@ export function setUnauthorizedHandler(handler: (() => void) | null): void {
   unauthorizedHandler = handler;
 }
 
-function checkUnauthorized(path: string, status: number): void {
-  if (status === 401 && !path.startsWith("/auth/")) unauthorizedHandler?.();
+function checkUnauthorized(path: string, status: number, code?: string): void {
+  if (path.startsWith("/auth/")) return;
+  if (status === 401 || code === "UNAUTHORIZED") unauthorizedHandler?.();
 }
 
 export class ApiError extends Error {
@@ -46,7 +47,7 @@ export async function apiFetch<T>(
 
   const payload = (await response.json().catch(() => null)) as ApiEnvelope<T> | null;
   if (!response.ok || !payload?.success) {
-    checkUnauthorized(path, response.status);
+    checkUnauthorized(path, response.status, payload?.error?.code);
     throw new ApiError(
       payload?.error?.message ?? "Terjadi kesalahan. Silakan coba lagi.",
       response.status,
@@ -70,8 +71,8 @@ export async function apiFetchBlob(
   }
 
   if (!response.ok) {
-    checkUnauthorized(path, response.status);
     const payload = (await response.json().catch(() => null)) as ApiEnvelope<unknown> | null;
+    checkUnauthorized(path, response.status, payload?.error?.code);
     throw new ApiError(
       payload?.error?.message ?? "Gagal mengunduh berkas.",
       response.status,
@@ -80,7 +81,17 @@ export async function apiFetchBlob(
   }
 
   const disposition = response.headers.get("content-disposition");
-  const filename = disposition?.match(/filename="?([^";]+)"?/i)?.[1];
+  const rawFilename =
+    disposition?.match(/filename\*=UTF-8''([^;]+)/i)?.[1] ??
+    disposition?.match(/filename="?([^";]+)"?/i)?.[1];
+  let filename: string | undefined;
+  if (rawFilename) {
+    try {
+      filename = decodeURIComponent(rawFilename);
+    } catch {
+      filename = rawFilename;
+    }
+  }
   return { blob: await response.blob(), filename };
 }
 

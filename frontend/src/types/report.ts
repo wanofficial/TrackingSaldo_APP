@@ -13,7 +13,6 @@ export interface MonthlyReportPoint extends ReportTotals {
 
 export interface CatalogReportRow {
   catalogId: string;
-  code: string;
   name: string;
   type: FlowType;
   totalAmount: string;

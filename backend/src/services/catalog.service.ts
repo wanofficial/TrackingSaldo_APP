@@ -1,6 +1,6 @@
 import { Prisma, type Catalog, type Project } from "@prisma/client";
 import { prisma } from "../config/prisma";
-import { badRequest, conflict, notFound } from "../utils/errors";
+import { conflict, notFound } from "../utils/errors";
 import type {
   CatalogRecord,
   CatalogWithSummary,
@@ -53,6 +53,7 @@ async function aggregatesFor(projectId: string, catalogIds: string[]): Promise<M
     _count: { _all: true },
   });
   for (const group of groups) {
+    if (!group.catalogId) continue;
     result.set(group.catalogId, {
       count: group._count._all,
       total: group._sum.amount ?? ZERO,
@@ -93,7 +94,7 @@ async function ensureNameAvailable(
     where: {
       projectId,
       type,
-      name: { equals: name },
+      name: { equals: name, mode: "insensitive" },
       ...(exceptId ? { id: { not: exceptId } } : {}),
     },
     select: { id: true },
@@ -108,14 +109,17 @@ export const catalogService = {
     const where: Prisma.CatalogWhereInput = { projectId };
     if (filters.search) {
       where.OR = [
-        { name: { contains: filters.search } },
-        { description: { contains: filters.search } },
+        { name: { contains: filters.search, mode: "insensitive" } },
+        { description: { contains: filters.search, mode: "insensitive" } },
       ];
     }
     if (filters.type) where.type = filters.type;
     if (filters.status) where.status = filters.status;
 
-    const orderBy = { [filters.sortBy]: filters.sortOrder } as Prisma.CatalogOrderByWithRelationInput;
+    const orderBy = [
+      { [filters.sortBy]: filters.sortOrder },
+      { id: "asc" },
+    ] as Prisma.CatalogOrderByWithRelationInput[];
     const [catalogs, total] = await prisma.$transaction([
       prisma.catalog.findMany({
         where,
@@ -133,7 +137,7 @@ export const catalogService = {
         page: filters.page,
         limit: filters.limit,
         total,
-        totalPages: Math.max(1, Math.ceil(total / filters.limit)),
+        totalPages: Math.ceil(total / filters.limit),
       },
     };
   },
@@ -183,11 +187,16 @@ export const catalogService = {
     return withSummary(catalog, aggregates);
   },
 
-  async setStatus(projectId: string, id: string, status: "ACTIVE" | "INACTIVE") {
+  async setStatus(
+    projectId: string,
+    id: string,
+    status: "ACTIVE" | "INACTIVE",
+  ): Promise<CatalogWithSummary> {
     await requireProject(projectId, true);
     await requireCatalog(projectId, id);
     const catalog = await prisma.catalog.update({ where: { id }, data: { status } });
-    return serialize(catalog);
+    const aggregates = await aggregatesFor(projectId, [id]);
+    return withSummary(catalog, aggregates);
   },
 
   async deleteCatalog(projectId: string, id: string): Promise<{ id: string }> {
@@ -200,7 +209,7 @@ export const catalogService = {
       throw notFound("Katalog tidak ditemukan pada proyek ini.");
     }
     if (catalog._count.transactions > 0) {
-      throw badRequest(
+      throw conflict(
         "Katalog memiliki riwayat transaksi dan tidak dapat dihapus. Nonaktifkan katalog ini sebagai gantinya.",
       );
     }

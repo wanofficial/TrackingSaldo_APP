@@ -1,8 +1,7 @@
 import "dotenv/config";
-import { PrismaClient } from "@prisma/client";
+import { prisma } from "./prisma-client.mjs";
 import { smokeHeaders } from "./smoke-headers.mjs";
 
-const prisma = new PrismaClient();
 const base = "http://localhost:4000/api";
 
 async function request(method, path, body) {
@@ -33,6 +32,15 @@ try {
   const other = await request("POST", "/projects", { code: "SMOKE-P4B", name: "Proyek Lain" });
   const otherId = other.payload.data.id;
   created.projects.push(otherId);
+
+  expect((await request("POST", "/transactions", {
+    projectId,
+    catalogId: null,
+    type: "EXPENSE",
+    transactionDate: "2026-01-01",
+    amount: "1.00",
+    description: "Ditolak sebelum ada pemasukan",
+  })).status, 409, "expense rejected before any income");
 
   const income = await request("POST", `/projects/${projectId}/catalogs`, {
     name: "Pemasukan Transaksi", type: "INCOME",
@@ -110,6 +118,19 @@ try {
 
   expect((await request("GET", `/transactions/${firstId}`)).status, 200, "transaction detail");
   expect((await request("GET", `/transactions/${firstId}/attachment`)).status, 404, "missing attachment");
+
+  const noCatalog = await request("POST", "/transactions", {
+    projectId,
+    catalogId: null,
+    type: "EXPENSE",
+    transactionDate: "2026-02-25",
+    amount: "1500.00",
+    description: "Pengeluaran tanpa katalog",
+  });
+  expect(noCatalog.status, 201, "transaction without catalog");
+  expect(noCatalog.payload.data.catalogId, null, "catalogId stored as null");
+  expect(noCatalog.payload.data.catalogName, null, "catalogName null without catalog");
+  created.transactions.push(noCatalog.payload.data.id);
 
   expect((await request("PUT", `/transactions/${firstId}`, {
     type: "EXPENSE", transactionDate: "2026-01-15", amount: "126000.00",

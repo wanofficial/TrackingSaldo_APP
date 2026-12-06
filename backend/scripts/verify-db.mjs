@@ -4,9 +4,7 @@
  * Run: node -r dotenv/config scripts/verify-db.mjs
  */
 import 'dotenv/config'
-import { PrismaClient } from '@prisma/client'
-
-const prisma = new PrismaClient()
+import { prisma } from './prisma-client.mjs'
 
 const stamp = Date.now()
 const id = (prefix) => `${prefix}-${stamp}`
@@ -40,6 +38,18 @@ try {
       },
     })
     console.log(`PASS: valid transaction stored amount as ${valid.amount.toString()}`)
+
+    const withoutCatalog = await tx.transaction.create({
+      data: {
+        projectId: projectA.id,
+        catalogId: null,
+        type: 'EXPENSE',
+        transactionDate: new Date('2026-01-16T00:00:00Z'),
+        amount: '250.00',
+        description: 'Optional catalog check',
+      },
+    })
+    console.log(`PASS: transaction without catalog accepted (catalogId=${withoutCatalog.catalogId})`)
 
     const cases = [
       {

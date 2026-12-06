@@ -28,7 +28,7 @@ export interface RecentTransaction {
   type: "INCOME" | "EXPENSE";
   amount: string;
   transactionDate: string;
-  catalogName: string;
+  catalogName: string | null;
 }
 
 export interface ProjectWithSummary extends Project {

@@ -41,7 +41,12 @@ export function errorHandler(
 
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
     if (error.code === "P2002") {
-      const target = (error.meta?.target as string[] | undefined)?.join(", ") ?? "data";
+      const rawTarget: unknown = error.meta?.target;
+      const target = Array.isArray(rawTarget)
+        ? rawTarget.join(", ")
+        : typeof rawTarget === "string"
+          ? rawTarget
+          : "data";
       sendError(res, 409, "DUPLICATE", `Nilai ${target} sudah digunakan.`, undefined);
       return;
     }

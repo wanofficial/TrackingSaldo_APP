@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { SearchX } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { buttonClassName } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 
 export default function NotFound() {
@@ -16,8 +16,8 @@ export default function NotFound() {
             Halaman yang Anda cari tidak tersedia atau sudah dipindahkan.
           </p>
         </div>
-        <Link href="/projects">
-          <Button size="sm">Kembali ke Projects</Button>
+        <Link href="/projects" className={buttonClassName({ size: "sm" })}>
+          Kembali ke Projects
         </Link>
       </Card>
     </div>

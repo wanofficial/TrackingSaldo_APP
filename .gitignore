@@ -27,3 +27,4 @@ backend/uploads/
 Thumbs.db
 .idea/
 .vscode/
+.vercel/

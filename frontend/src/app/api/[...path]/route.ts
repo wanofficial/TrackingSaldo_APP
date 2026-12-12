@@ -1,7 +1,13 @@
 import serverless from "serverless-http";
 import { createApp } from "../../../../../backend/src/app";
 
-const expressHandler = serverless(createApp(), { provider: "aws" });
+const expressHandler = serverless(createApp(), {
+  provider: "aws",
+  binary: [
+    "application/pdf",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ],
+});
 
 type LambdaResponse = {
   statusCode: number;

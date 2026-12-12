@@ -1,0 +1,4 @@
+{
+  "installCommand": "npm ci --include=dev && npm ci --include=dev --prefix ../backend",
+  "buildCommand": "npm run build"
+}

@@ -1,19 +1,8 @@
 import type { NextConfig } from "next";
-
-// Local development proxies to Express; Vercel Services routes /api/* directly.
-const apiUpstream = (process.env.API_UPSTREAM_URL ?? "http://localhost:4000/api").replace(/\/$/, "");
+import path from "node:path";
 
 const nextConfig: NextConfig = {
-  async rewrites() {
-    if (process.env.VERCEL === "1") return [];
-
-    return [
-      {
-        source: "/api/:path*",
-        destination: `${apiUpstream}/:path*`,
-      },
-    ];
-  },
+  outputFileTracingRoot: path.resolve(process.cwd(), ".."),
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

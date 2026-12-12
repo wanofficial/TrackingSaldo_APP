@@ -2,7 +2,7 @@
 
 Project-based financial management system: projects → income/expense transactions (optional project-specific catalogs) → real-time reports and Excel/PDF export.
 
-**Stack:** Next.js (App Router, TypeScript, Tailwind, Recharts) · Express (TypeScript, Zod, Prisma) · PostgreSQL (Netlify Database in production). Vercel Services route the frontend and API from one project. The previous local MySQL database and migrations are retained under `backend/legacy/mysql` for optional data transfer.
+**Stack:** Next.js (App Router, TypeScript, Tailwind, Recharts) hosts both the UI and same-origin `/api/*` Route Handler; that handler adapts the existing Express routes/controllers and Prisma services. PostgreSQL is used for deployment. The previous local MySQL database and migrations are retained under `backend/legacy/mysql` for optional data transfer.
 
 ## Phase 1 status (historical)
 
@@ -38,14 +38,14 @@ The composite foreign key `Transaction(projectId, catalogId, type)` → `Catalog
 ## Folder structure
 
 ```
-frontend/src/app/...          pages (dashboard, transactions, projects, catalogs, reports, settings, login)
+frontend/src/app/...          pages and API catch-all Route Handler
 frontend/src/components/...   layout, feature components, ui, charts
 frontend/src/services/        typed API clients
 frontend/src/hooks/           React Query hooks
 frontend/src/lib/             API client, money/date helpers
+backend/src/                  Express routes/controllers/services used by the Next API adapter
 backend/prisma/               schema.prisma + migrations
 backend/legacy/mysql/         archived MySQL schema/migrations + export client config
-backend/netlify/functions/    Express serverless function entry point
 backend/src/config/           env, cors, prisma client
 backend/src/{controllers,services,routes,middlewares,validators,utils,types}/
 backend/scripts/verify-db.mjs constraint verification utility
@@ -59,18 +59,15 @@ cd D:\Project\TrackingSaldo_APP
 npm install --prefix backend
 npm install --prefix frontend
 
-Copy-Item backend\.env.example backend\.env          # set DATABASE_URL to a local PostgreSQL database
-Copy-Item frontend\.env.example frontend\.env.local
+Copy-Item backend\.env.example backend\.env          # used by standalone backend tests/scripts
+Copy-Item frontend\.env.example frontend\.env.local  # set DATABASE_URL and JWT_SECRET here
 
-cd backend
-npm run prisma:generate
-npm run prisma:migrate:deploy
-npm run dev
-
-# second terminal
 cd frontend
+npm run build
 npm run dev
 ```
+
+The Next.js API Route Handler hosts `/api/*`; a separate Express server is not needed for the app. Backend-only tests and database scripts can still be run from `backend/`.
 
 Useful commands:
 
@@ -82,7 +79,7 @@ npx prisma migrate status
 
 ## Environment variables
 
-`backend/.env` is gitignored. Local development uses a PostgreSQL `DATABASE_URL`; set the Netlify Database connection string as `DATABASE_URL` in Vercel for the hosted API. The one-time migration script separately requires `MYSQL_SOURCE_URL` and `POSTGRES_TARGET_URL`. Never put database credentials in frontend code or chat.
+`frontend/.env.local` is gitignored and supplies `DATABASE_URL` and `JWT_SECRET` to the Next.js API route. The Vercel project must use `frontend/` as its Root Directory and set the same values in Vercel project settings. The one-time migration script separately requires `MYSQL_SOURCE_URL` and `POSTGRES_TARGET_URL` in local `backend/.env`. Never put database credentials in Git or chat.
 
 ## Financial rules
 
@@ -166,7 +163,7 @@ Verification: backend `typecheck`/`build`, `npm run smoke:auth` (public health 2
 
 Backend tests use Vitest (`npm test`): unit tests cover `buildTransactionWhere`, Zod schemas (including the optional catalog field), and P2002 error serialization; the Supertest suite covers public health, protected 401s, generic auth failures, secure cookie login, full CRUD + decimal totals, invalid filters, XLSX/PDF export, logout invalidation, duplicate keys, merged date validation, archived-project rules, zero-filled monthly buckets, deterministic pagination, export filter validation, optional-catalog create/update/clear, and multipart/attachment clearing. Tests run against a separate `tracking_saldo_test` database (`npm run db:test` prepares it), leaving development data untouched. 30 tests pass.
 
-Production preparation is documented in `DEPLOYMENT.md`: Vercel Services for Next.js and Express, Netlify PostgreSQL, optional guarded MySQL data copy, and required environment variables. The browser calls same-origin `/api/*`; Vercel routes those requests to the Express service.
+Production preparation is documented in `DEPLOYMENT.md`: one Next.js Vercel project hosts the UI and API route, using PostgreSQL and an optional guarded MySQL data copy. The browser calls same-origin `/api/*`.
 
 Verification: backend `npm test` (30 passed), `typecheck`, `build`, `db:verify` (nullable catalog accepted, cross-project/wrong-type still rejected); frontend `build`, `lint`; runtime `/login`, `/dashboard`, `/reports`, `/projects`, `/transactions` → 200; API health → 200. No credentials are stored in the repository.
 
@@ -180,10 +177,10 @@ Verification: backend `npm test` (30 passed), `typecheck`, `build`, `db:verify` 
 6. ✅ Dashboard with real data and Recharts
 7. ✅ Reports and filtered Excel export
 8. ✅ Single-admin authentication and API hardening
-9. ✅ Tests and deployment preparation (Vercel Services, PostgreSQL)
+9. ✅ Tests and deployment preparation (Next.js API route on Vercel, PostgreSQL)
 
 ## Known items to resolve before production
 
 - `npm audit` reports advisories in Prisma 6 CLI dependencies and ExcelJS/uuid that require major upgrades (Prisma 7 / ExcelJS 3). Address deliberately in Phase 9 with compatibility testing rather than forcing a breaking change now.
 - Attachments use local storage in development only. Production upload requires object storage; otherwise `ALLOW_ATTACHMENTS=false` and the feature is documented as unavailable.
-- Netlify Database uses limited plan credits; verify usage and keep a separate backup. Actual deployment still requires connecting the repository and database in Vercel/Netlify accounts.
+- A PostgreSQL provider/database and production secrets must be configured before production login or data operations can work.

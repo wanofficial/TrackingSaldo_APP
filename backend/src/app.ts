@@ -15,7 +15,7 @@ import { transactionRoutes } from "./routes/transaction.routes";
 export function createApp() {
   const app = express();
 
-  // Render/Vercel terminate TLS upstream; rate limits must see the real client IP.
+  // The host terminates TLS upstream; rate limits must see the real client IP.
   app.set("trust proxy", 1);
 
   app.use(helmet());

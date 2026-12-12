@@ -1,71 +1,66 @@
-# Deployment guide — TrackingSaldo
+# Deploy TrackingSaldo on Vercel
 
-Target: **Vercel Services** for the Next.js frontend and Express API, with **Netlify Database** for PostgreSQL. Because the app itself is not deployed to Netlify, create the database manually in the Netlify dashboard and copy its connection string into Vercel. The existing MySQL database and migration history remain available for the optional one-time data copy.
+The Next.js app now serves both the UI and `/api/*` from one Vercel project. A Next.js Route Handler adapts the existing Express API so endpoints, validation, authentication, and Prisma services stay consistent. A separate Express service is not required for deployment.
 
-## Free-plan notes
+## Vercel project
 
-- Vercel Services are currently in Beta. Confirm plan availability and current usage limits in the Vercel account.
-- Netlify Database uses Netlify plan credits. A Vercel-hosted API still consumes the Netlify database's compute/bandwidth credits.
-- Keep attachments disabled and maintain a separate backup for important financial records.
-
-Sources: [Vercel Services](https://vercel.com/docs/services), [Vercel Express](https://vercel.com/docs/frameworks/backend/express), [Netlify pricing](https://www.netlify.com/pricing/), and [Netlify Database](https://docs.netlify.com/build/data-and-storage/netlify-database/).
-
-## Vercel project setup
-
-1. Import `wanofficial/TrackingSaldo_APP` into Vercel. Keep the project root at the repository root so Vercel reads `vercel.json`; the two services have their own roots.
-2. In Netlify, manually create a PostgreSQL database for this project and copy its connection string. Do not deploy the Express app to Netlify.
-3. The repository config defines these services:
-   - `backend`: Express from `backend/`, publicly routed at `/api/*`.
-   - `frontend`: Next.js from `frontend/`, publicly routed for all other paths.
-4. Configure the following Vercel environment variables (keep secrets in the Vercel dashboard):
+1. Import `wanofficial/TrackingSaldo_APP` into Vercel.
+2. Set **Root Directory** to `frontend`. Keep the framework as **Next.js** and enable **Include source files outside of the Root Directory in the Build Step** so the shared API code and backend dependencies are available.
+3. Configure these environment variables for Production (and Preview if needed):
 
    | Variable | Value |
    | --- | --- |
-   | `DATABASE_URL` | PostgreSQL connection string for the Netlify Database |
+   | `DATABASE_URL` | PostgreSQL connection string |
    | `JWT_SECRET` | Long random secret, at least 32 characters |
    | `NODE_ENV` | `production` |
-   | `COOKIE_SAME_SITE` | `lax` (frontend and API share the Vercel origin) |
-   | `CORS_ORIGIN` | Exact Vercel origin, e.g. `https://your-project.vercel.app` |
+   | `COOKIE_SAME_SITE` | `lax` |
    | `ALLOW_ATTACHMENTS` | `false` |
    | `APP_TIMEZONE` | `Asia/Jakarta` |
+   | `CORS_ORIGIN` | The deployed origin, e.g. `https://your-project.vercel.app` |
 
-   Vercel does not automatically receive Netlify's `NETLIFY_DB_URL`; copy the database connection string directly into Vercel's `DATABASE_URL` setting. Never put it in Git or chat.
-5. Apply the PostgreSQL Prisma migrations once from a trusted machine with the production database URL configured locally:
+4. The checked-in `frontend/vercel.json` installs the frontend and backend dependencies, then the build generates the Prisma client from `backend/prisma/schema.prisma` and builds Next.js.
+5. Test `https://YOUR-PROJECT.vercel.app/api/health`; it should return JSON with status `ok`.
+
+The API is under the same origin as the frontend, so browser calls use `/api` and do not require a separate service URL or Vercel service binding. Keep `NEXT_PUBLIC_API_URL=/api`.
+
+## Database setup
+
+Create a PostgreSQL database with a provider you choose (Netlify Database is optional) and configure its URL as `DATABASE_URL` in Vercel. Vercel does not automatically receive a Netlify Database URL. Do not commit or send database credentials or `JWT_SECRET` in chat.
+
+Apply the Prisma schema migrations once from a trusted local machine with `backend/.env` set to the target PostgreSQL URL:
+
+```powershell
+cd backend
+npm run prisma:generate
+npm run prisma:migrate:deploy
+```
+
+If you are starting with an empty database, create the initial admin after migrations:
+
+```powershell
+npm run admin:create -- --email=admin@example.com --password=YOUR_LONG_PASSWORD
+```
+
+## Optional MySQL data copy
+
+The existing MySQL database is not modified. The migration script copies projects, catalogs, transactions, and admin password hashes to an empty PostgreSQL target, omits sessions, and defaults to dry-run.
+
+1. Set `MYSQL_SOURCE_URL` and `POSTGRES_TARGET_URL` in the ignored local `backend/.env`.
+2. Review row counts without writing:
 
    ```powershell
-   cd backend
-   npm run prisma:generate
-   npm run prisma:migrate:deploy
+   npm run prisma:generate:mysql-migration
+   npm run db:migrate:mysql-to-postgres
    ```
 
-6. Deploy from Vercel. Test `https://YOUR-PROJECT.vercel.app/api/health`; it should return `200`.
-
-The browser calls same-origin `/api/*`. Vercel's top-level service rewrites route that path to Express; the frontend's Next.js rewrite remains only for local development. No service binding is configured: the frontend does not make server-to-server calls to the backend. Browser requests use the public `/api/*` route. If a future server-side function calls the backend, add a binding to the calling service and use its injected URL at runtime.
-
-## Existing MySQL data (optional)
-
-The one-time migration copies projects, catalogs, transactions, and admin password hashes into an empty PostgreSQL database. It intentionally omits sessions, leaves MySQL untouched, and defaults to dry-run.
-
-1. Put `MYSQL_SOURCE_URL` and `POSTGRES_TARGET_URL` in the ignored local `backend/.env`; do not share these values in chat.
-2. From the repository root, generate the isolated legacy client and review the dry-run counts:
+3. If the destination is empty and the counts are expected, explicitly apply:
 
    ```powershell
-   npm --prefix backend run prisma:generate:mysql-migration
-   npm --prefix backend run db:migrate:mysql-to-postgres
+   npm run db:migrate:mysql-to-postgres -- --apply
    ```
 
-3. If the destination is empty and the counts are expected, explicitly copy the data:
+## Limitations
 
-   ```powershell
-   npm --prefix backend run db:migrate:mysql-to-postgres -- --apply
-   ```
-
-If starting with an empty database, create the first admin against PostgreSQL using `npm --prefix backend run admin:create -- --email=... --password=...`.
-
-## Verify
-
-- `/api/health` returns `200`.
-- Login works and protected routes return `401` without a session.
-- Create a test project and transaction; verify report totals, then remove test data.
-- Confirm Vercel and Netlify Database usage is within current plan limits.
-
+- Attachments must stay disabled (`ALLOW_ATTACHMENTS=false`) unless persistent object storage is added; serverless local files are not durable.
+- Check current Vercel and database provider free-plan limits. Free tiers may pause or change, so keep an independent backup for important financial data.
+- Verify `/api/health`, login, a protected endpoint, and report totals after deployment.

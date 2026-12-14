@@ -51,7 +51,6 @@ export function CatalogSelect({
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const wasOpenRef = useRef(false);
-  const previousValueRef = useRef(value);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -85,13 +84,6 @@ export function CatalogSelect({
   }, [open]);
 
   useEffect(() => {
-    if (previousValueRef.current !== value) {
-      previousValueRef.current = value;
-      setOpen(false);
-    }
-  }, [value]);
-
-  useEffect(() => {
     if (wasOpenRef.current && !open) buttonRef.current?.focus();
     wasOpenRef.current = open;
   }, [open]);
@@ -115,8 +107,8 @@ export function CatalogSelect({
   };
 
   const choose = (nextValue: string) => {
-    onChange(nextValue);
     setOpen(false);
+    onChange(nextValue);
     onBlur?.();
   };
 

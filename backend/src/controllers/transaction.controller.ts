@@ -1,4 +1,5 @@
-import path from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import type { Request, Response } from "express";
 import { sendSuccess } from "../utils/api-response";
 import { badRequest } from "../utils/errors";
@@ -9,6 +10,21 @@ import type {
   ListTransactionsQuery,
   UpdateTransactionInput,
 } from "../validators/transaction.validator";
+import type { AttachmentFile } from "../services/attachment.service";
+
+function attachmentFiles(req: Request): AttachmentFile[] {
+  const files = req.files as Express.Multer.File[] | undefined;
+  return (files ?? []).map((file) => ({
+    buffer: file.buffer,
+    originalName: file.originalname,
+    mimeType: file.mimetype,
+    size: file.size,
+  }));
+}
+
+function safeContentDisposition(fileName: string): string {
+  return `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`;
+}
 
 export const transactionController = {
   async list(_req: Request, res: Response) {
@@ -24,26 +40,21 @@ export const transactionController = {
 
   async create(req: Request, res: Response) {
     const input = res.locals.body as CreateTransactionInput;
-    const attachmentPath = req.file ? path.basename(req.file.path) : null;
-    const transaction = await transactionService.createTransaction(input, attachmentPath);
+    const transaction = await transactionService.createTransaction(input, attachmentFiles(req));
     sendSuccess(res, transaction, 201);
   },
 
   async update(req: Request, res: Response) {
     const input = res.locals.body as UpdateTransactionInput;
-    if (req.file && input.clearAttachment) {
+    const files = attachmentFiles(req);
+    if (files.length && input.clearAttachment) {
       throw badRequest("Lampiran tidak dapat diunggah dan dihapus dalam satu permintaan.");
     }
-    // undefined = keep the existing file, null = explicitly remove it.
-    const attachmentPath = req.file
-      ? path.basename(req.file.path)
-      : input.clearAttachment
-        ? null
-        : undefined;
     const transaction = await transactionService.updateTransaction(
       routeParam(req, "id"),
       input,
-      attachmentPath,
+      files,
+      Boolean(input.clearAttachment),
     );
     sendSuccess(res, transaction);
   },
@@ -54,7 +65,19 @@ export const transactionController = {
   },
 
   async download(req: Request, res: Response) {
-    const { filePath, fileName } = await transactionService.getAttachment(routeParam(req, "id"));
-    res.download(filePath, fileName);
+    const attachment = await transactionService.getAttachment(routeParam(req, "id"));
+    if (!attachment.legacy) throw badRequest("Lampiran tidak valid.");
+    res.download(attachment.filePath, attachment.fileName);
+  },
+
+  async downloadAttachment(req: Request, res: Response) {
+    const attachment = await transactionService.getAttachment(
+      routeParam(req, "id"),
+      routeParam(req, "attachmentId"),
+    );
+    if (attachment.legacy) throw badRequest("Lampiran tidak valid.");
+    res.setHeader("Content-Type", attachment.contentType);
+    res.setHeader("Content-Disposition", safeContentDisposition(attachment.fileName));
+    await pipeline(Readable.fromWeb(attachment.stream as never), res);
   },
 };

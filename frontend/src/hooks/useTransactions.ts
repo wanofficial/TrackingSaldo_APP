@@ -35,8 +35,8 @@ export function useTransaction(id?: string) {
 export function useCreateTransaction() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ input, file }: { input: TransactionInput; file?: File | null }) =>
-      transactionService.create(input, file),
+    mutationFn: ({ input, files }: { input: TransactionInput; files?: File[] }) =>
+      transactionService.create(input, files),
     onSuccess: () => {
       invalidateRelated(queryClient);
       toast.success("Transaksi berhasil ditambahkan.");
@@ -47,8 +47,8 @@ export function useCreateTransaction() {
 export function useUpdateTransaction(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ input, file }: { input: TransactionInput; file?: File | null }) =>
-      transactionService.update(id, input, file),
+    mutationFn: ({ input, files }: { input: TransactionInput; files?: File[] }) =>
+      transactionService.update(id, input, files),
     onSuccess: () => {
       invalidateRelated(queryClient);
       queryClient.invalidateQueries({ queryKey: keys.detail(id) });

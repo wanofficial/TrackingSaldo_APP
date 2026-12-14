@@ -89,7 +89,7 @@ function TransactionFormModal({
       transactionDate: transaction?.transactionDate ?? todayIso(),
       amount: transaction?.amount ?? "",
       description: transaction?.description ?? "",
-      attachment: null,
+      attachments: [],
       clearAttachment: false,
     },
   });
@@ -98,6 +98,7 @@ function TransactionFormModal({
   const type = useWatch({ control, name: "type" });
   const catalogId = useWatch({ control, name: "catalogId" });
   const clearAttachment = useWatch({ control, name: "clearAttachment" });
+  const selectedFiles = useWatch({ control, name: "attachments" }) ?? [];
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const previewUrlRef = useRef<string | null>(null);
   const catalogQuery = useCatalogs(projectId, { type, status: "ACTIVE", limit: 100 });
@@ -110,16 +111,18 @@ function TransactionFormModal({
     [],
   );
 
-  const handleAttachmentChange = (file: File | null) => {
-    setValue("attachment", file);
-    if (file) setValue("clearAttachment", false);
+  const handleAttachmentChange = (fileList: FileList | null) => {
+    const files = Array.from(fileList ?? []);
+    setValue("attachments", files, { shouldValidate: true });
+    if (files.length) setValue("clearAttachment", false);
 
     if (previewUrlRef.current) {
       URL.revokeObjectURL(previewUrlRef.current);
       previewUrlRef.current = null;
     }
-    if (file && file.type.startsWith("image/")) {
-      const url = URL.createObjectURL(file);
+    const imageFile = files.find((file) => file.type.startsWith("image/"));
+    if (imageFile) {
+      const url = URL.createObjectURL(imageFile);
       previewUrlRef.current = url;
       setPreviewUrl(url);
     } else {
@@ -127,9 +130,25 @@ function TransactionFormModal({
     }
   };
 
+  const removeSelectedFile = (index: number) => {
+    setValue(
+      "attachments",
+      selectedFiles.filter((_file, fileIndex) => fileIndex !== index),
+      { shouldValidate: true },
+    );
+  };
+
+  const savedAttachment = transaction?.attachments.find((attachment) =>
+    isImageFileName(attachment.fileName),
+  );
   const savedPreviewUrl =
-    transaction?.hasAttachment && !clearAttachment && isImageFileName(transaction.attachmentPath)
-      ? transactionService.attachmentUrl(transaction.id)
+    transaction?.hasAttachment &&
+    !clearAttachment &&
+    (savedAttachment || transaction.attachmentPath)
+      ? transactionService.attachmentUrl(
+          transaction.id,
+          savedAttachment?.legacy ? undefined : savedAttachment?.id,
+        )
       : null;
   const previewSrc = previewUrl ?? savedPreviewUrl;
 
@@ -195,8 +214,8 @@ function TransactionFormModal({
       ...(transaction && values.clearAttachment ? { clearAttachment: true as const } : {}),
     };
     try {
-      if (transaction) await update.mutateAsync({ input: payload, file: values.attachment });
-      else await create.mutateAsync({ input: payload, file: values.attachment });
+      if (transaction) await update.mutateAsync({ input: payload, files: values.attachments });
+      else await create.mutateAsync({ input: payload, files: values.attachments });
       onClose();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Gagal menyimpan transaksi.");
@@ -282,10 +301,10 @@ function TransactionFormModal({
           </Field>
           <Field
             label="Lampiran"
-            error={errors.attachment?.message}
+            error={errors.attachments?.message}
             hint={
               attachmentsEnabled
-                ? "JPG, PNG, WEBP, atau PDF · maksimal 5 MB"
+                ? "JPG, PNG, WEBP, atau PDF · pilih 2 file atau lebih · maksimal 5 MB per file"
                 : "Fitur lampiran sedang dinonaktifkan."
             }
           >
@@ -293,9 +312,10 @@ function TransactionFormModal({
               <input
                 id="transaction-attachment"
                 type="file"
+                multiple
                 accept="image/jpeg,image/png,image/webp,application/pdf"
                 disabled={busy || !attachmentsEnabled}
-                onChange={(event) => handleAttachmentChange(event.target.files?.[0] ?? null)}
+                onChange={(event) => handleAttachmentChange(event.target.files)}
                 className="min-w-[180px] flex-1 rounded-xl border border-border-pink bg-light-pink px-3 py-2 text-xs text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-blush file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-primary-deep"
               />
               {attachmentsEnabled && transaction?.hasAttachment && !clearAttachment && (
@@ -306,21 +326,49 @@ function TransactionFormModal({
                     {...register("clearAttachment")}
                     className="accent-primary"
                   />
-                  Hapus lampiran lama
+                  Hapus semua lampiran lama
                 </label>
               )}
-              {transaction?.hasAttachment && !clearAttachment && (
-                <a
-                  href={transactionService.attachmentUrl(transaction.id)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="shrink-0 rounded-lg p-2 text-primary hover:bg-blush"
-                  title="Lihat lampiran"
-                >
-                  <Paperclip className="h-4 w-4" />
-                </a>
-              )}
             </div>
+            {selectedFiles.length > 0 && (
+              <ul className="mt-2 space-y-1">
+                {selectedFiles.map((file, index) => (
+                  <li
+                    key={`${file.name}-${file.lastModified}`}
+                    className="flex items-center justify-between gap-2 rounded-lg bg-light-pink px-3 py-2 text-xs"
+                  >
+                    <span className="truncate text-ink">{file.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => removeSelectedFile(index)}
+                      className="shrink-0 text-expense hover:underline"
+                      disabled={busy}
+                    >
+                      Hapus
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {transaction?.hasAttachment && !clearAttachment && (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {transaction.attachments.map((attachment) => (
+                  <a
+                    key={attachment.id}
+                    href={transactionService.attachmentUrl(
+                      transaction.id,
+                      attachment.legacy ? undefined : attachment.id,
+                    )}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg bg-light-pink px-3 py-2 text-xs text-primary hover:bg-blush"
+                  >
+                    <Paperclip className="h-3.5 w-3.5" />
+                    <span className="max-w-40 truncate">{attachment.fileName}</span>
+                  </a>
+                ))}
+              </div>
+            )}
             {previewSrc && (
               <a
                 href={previewSrc}
@@ -649,13 +697,23 @@ export function TransactionsView() {
                     <td className="px-5 py-4 text-center">
                       {transaction.hasAttachment ? (
                         <a
-                          href={transactionService.attachmentUrl(transaction.id)}
+                          href={transactionService.attachmentUrl(
+                            transaction.id,
+                            transaction.attachments[0]?.legacy
+                              ? undefined
+                              : transaction.attachments[0]?.id,
+                          )}
                           target="_blank"
                           rel="noreferrer"
                           className="inline-flex rounded-lg p-2 text-primary hover:bg-blush"
-                          aria-label="Lihat lampiran"
+                          aria-label={`Lihat ${transaction.attachments.length} lampiran`}
                         >
                           <Paperclip className="h-4 w-4" />
+                          {transaction.attachments.length > 1 && (
+                            <span className="text-[10px] font-bold">
+                              {transaction.attachments.length}
+                            </span>
+                          )}
                         </a>
                       ) : (
                         <span className="text-muted/50">—</span>

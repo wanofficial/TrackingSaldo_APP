@@ -7,7 +7,7 @@ import type {
   TransactionWithNames,
 } from "@/types/transaction";
 
-function toFormData(input: TransactionInput, file?: File | null): FormData {
+function toFormData(input: TransactionInput, files: File[] = []): FormData {
   const formData = new FormData();
   for (const [key, value] of Object.entries(input)) {
     if (value === undefined) continue;
@@ -15,7 +15,7 @@ function toFormData(input: TransactionInput, file?: File | null): FormData {
     // so the validator can tell it apart from an omitted field on update.
     formData.append(key, value === null ? "" : String(value));
   }
-  if (file) formData.append("attachment", file);
+  for (const file of files) formData.append("attachments", file);
   return formData;
 }
 
@@ -37,20 +37,20 @@ export const transactionService = {
     return response.data;
   },
 
-  async create(input: TransactionInput, file?: File | null): Promise<TransactionWithNames> {
-    const useForm = Boolean(file);
+  async create(input: TransactionInput, files: File[] = []): Promise<TransactionWithNames> {
+    const useForm = files.length > 0;
     const response = await apiFetch<TransactionWithNames>("/transactions", {
       method: "POST",
-      body: useForm ? toFormData(input, file) : JSON.stringify(input),
+      body: useForm ? toFormData(input, files) : JSON.stringify(input),
     });
     return response.data;
   },
 
-  async update(id: string, input: TransactionInput, file?: File | null): Promise<TransactionWithNames> {
-    const useForm = Boolean(file);
+  async update(id: string, input: TransactionInput, files: File[] = []): Promise<TransactionWithNames> {
+    const useForm = files.length > 0;
     const response = await apiFetch<TransactionWithNames>(`/transactions/${id}`, {
       method: "PUT",
-      body: useForm ? toFormData(input, file) : JSON.stringify(input),
+      body: useForm ? toFormData(input, files) : JSON.stringify(input),
     });
     return response.data;
   },
@@ -59,7 +59,9 @@ export const transactionService = {
     await apiFetch(`/transactions/${id}`, { method: "DELETE" });
   },
 
-  attachmentUrl(id: string): string {
-    return `${API_BASE_URL}/transactions/${id}/attachment`;
+  attachmentUrl(id: string, attachmentId?: string): string {
+    return attachmentId
+      ? `${API_BASE_URL}/transactions/${id}/attachments/${attachmentId}`
+      : `${API_BASE_URL}/transactions/${id}/attachment`;
   },
 };

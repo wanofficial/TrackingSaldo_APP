@@ -1,5 +1,13 @@
 import type { FlowType } from "@prisma/client";
 
+export interface TransactionAttachment {
+  id: string;
+  fileName: string;
+  contentType: string;
+  size: number;
+  legacy: boolean;
+}
+
 export interface TransactionRecord {
   id: string;
   projectId: string;
@@ -10,6 +18,7 @@ export interface TransactionRecord {
   description: string;
   attachmentPath: string | null;
   hasAttachment: boolean;
+  attachments: TransactionAttachment[];
   createdAt: string;
   updatedAt: string;
 }

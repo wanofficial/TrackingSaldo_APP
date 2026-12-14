@@ -1,8 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
+import type { GetBlobResult } from "@vercel/blob";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../config/prisma";
 import { uploadDirectory } from "../middlewares/upload";
+import { attachmentService, type AttachmentFile, type StoredAttachment } from "./attachment.service";
 import { badRequest, conflict, notFound } from "../utils/errors";
 import { buildTransactionWhere } from "../utils/transaction-filter";
 import type {
@@ -23,6 +25,7 @@ type TransactionWithRelations = Prisma.TransactionGetPayload<{
   include: {
     project: { select: { name: true } };
     catalog: { select: { name: true } };
+    attachments: true;
   };
 }>;
 
@@ -31,6 +34,22 @@ function dateOnly(value: Date): string {
 }
 
 function serialize(transaction: TransactionWithRelations): TransactionWithNames {
+  const attachments = transaction.attachments.map((attachment) => ({
+    id: attachment.id,
+    fileName: attachment.fileName,
+    contentType: attachment.contentType,
+    size: attachment.size,
+    legacy: false,
+  }));
+  if (transaction.attachmentPath && attachments.length === 0) {
+    attachments.push({
+      id: "legacy",
+      fileName: path.basename(transaction.attachmentPath),
+      contentType: "application/octet-stream",
+      size: 0,
+      legacy: true,
+    });
+  }
   return {
     id: transaction.id,
     projectId: transaction.projectId,
@@ -40,7 +59,8 @@ function serialize(transaction: TransactionWithRelations): TransactionWithNames 
     amount: transaction.amount.toFixed(2),
     description: transaction.description,
     attachmentPath: transaction.attachmentPath,
-    hasAttachment: Boolean(transaction.attachmentPath),
+    hasAttachment: attachments.length > 0,
+    attachments,
     createdAt: transaction.createdAt.toISOString(),
     updatedAt: transaction.updatedAt.toISOString(),
     projectName: transaction.project.name,
@@ -112,6 +132,23 @@ async function removeAttachmentFile(storedPath: string | null) {
   }
 }
 
+async function removeStoredAttachments(attachments: StoredAttachment[]) {
+  try {
+    await attachmentService.remove(attachments.map((attachment) => attachment.url));
+  } catch (error) {
+    console.error("Failed to remove uploaded attachment blobs:", error);
+  }
+}
+
+function attachmentCreateData(attachments: StoredAttachment[]) {
+  return attachments.map((attachment) => ({
+    url: attachment.url,
+    fileName: attachment.fileName,
+    contentType: attachment.contentType,
+    size: attachment.size,
+  }));
+}
+
 export const transactionService = {
   async listTransactions(filters: ListTransactionsQuery): Promise<ListTransactionsResult> {
     const where = buildTransactionWhere(filters);
@@ -127,6 +164,7 @@ export const transactionService = {
         include: {
           project: { select: { name: true } },
           catalog: { select: { name: true } },
+          attachments: true,
         },
       }),
       prisma.transaction.count({ where }),
@@ -161,6 +199,7 @@ export const transactionService = {
       include: {
         project: { select: { name: true } },
         catalog: { select: { name: true } },
+        attachments: true,
       },
     });
     return rows.map(serialize);
@@ -172,32 +211,68 @@ export const transactionService = {
       include: {
         project: { select: { name: true } },
         catalog: { select: { name: true } },
+        attachments: true,
       },
     });
     if (!transaction) throw notFound("Transaksi tidak ditemukan.");
     return serialize(transaction);
   },
 
-  async getAttachment(id: string): Promise<{ filePath: string; fileName: string }> {
+  async getAttachment(
+    id: string,
+    attachmentId?: string,
+  ): Promise<
+    | { filePath: string; fileName: string; legacy: true }
+    | {
+        stream: NonNullable<GetBlobResult["stream"]>;
+        contentType: string;
+        fileName: string;
+        legacy: false;
+      }
+  > {
     const transaction = await prisma.transaction.findUnique({
       where: { id },
-      select: { attachmentPath: true },
+      select: {
+        attachmentPath: true,
+        attachments: attachmentId
+          ? { where: { id: attachmentId }, take: 1 }
+          : true,
+      },
     });
-    if (!transaction?.attachmentPath) throw notFound("Lampiran tidak ditemukan.");
+    if (!transaction) throw notFound("Transaksi tidak ditemukan.");
+
+    if (attachmentId) {
+      const attachment = transaction.attachments[0];
+      if (!attachment) throw notFound("Lampiran tidak ditemukan.");
+      const result = await attachmentService.get(attachment.url);
+      if (!result || result.statusCode !== 200 || !result.stream) {
+        throw notFound("File lampiran tidak ditemukan.");
+      }
+      return {
+        stream: result.stream,
+        contentType: attachment.contentType,
+        fileName: attachment.fileName,
+        legacy: false,
+      };
+    }
+
+    if (!transaction.attachmentPath) throw notFound("Lampiran tidak ditemukan.");
     const fileName = path.basename(transaction.attachmentPath);
     const filePath = path.join(uploadDirectory, fileName);
     if (path.dirname(path.resolve(filePath)) !== path.resolve(uploadDirectory)) {
       throw badRequest("Path lampiran tidak valid.");
     }
     if (!fs.existsSync(filePath)) throw notFound("File lampiran tidak ditemukan.");
-    return { filePath, fileName };
+    return { filePath, fileName, legacy: true };
   },
 
   async createTransaction(
     input: CreateTransactionInput,
-    attachmentPath: string | null,
+    files: AttachmentFile[],
   ): Promise<TransactionWithNames> {
+    let uploaded: StoredAttachment[] = [];
     try {
+      uploaded = await attachmentService.upload(files);
       // Re-check the project/catalog context in the same transaction as the write.
       const transaction = await prisma.$transaction(async (tx) => {
         await requireContext(input.projectId, input.catalogId ?? null, input.type, true, tx);
@@ -209,18 +284,20 @@ export const transactionService = {
             transactionDate: new Date(`${input.transactionDate}T00:00:00Z`),
             amount: new Prisma.Decimal(input.amount),
             description: input.description,
-            attachmentPath,
+            attachments: {
+              create: attachmentCreateData(uploaded),
+            },
           },
           include: {
             project: { select: { name: true } },
             catalog: { select: { name: true } },
+            attachments: true,
           },
         });
       });
       return serialize(transaction);
     } catch (error) {
-      // Multer has already written the file; never leave an orphan behind.
-      await removeAttachmentFile(attachmentPath);
+      await removeStoredAttachments(uploaded);
       throw error;
     }
   },
@@ -228,11 +305,17 @@ export const transactionService = {
   async updateTransaction(
     id: string,
     input: UpdateTransactionInput,
-    attachmentPath: string | null | undefined,
+    files: AttachmentFile[],
+    clearAttachment: boolean,
   ): Promise<TransactionWithNames> {
+    let uploaded: StoredAttachment[] = [];
     try {
-      const { transaction, previousPath } = await prisma.$transaction(async (tx) => {
-        const existing = await tx.transaction.findUnique({ where: { id } });
+      uploaded = await attachmentService.upload(files);
+      const { transaction, previousPath, previousUrls } = await prisma.$transaction(async (tx) => {
+        const existing = await tx.transaction.findUnique({
+          where: { id },
+          include: { attachments: true },
+        });
         if (!existing) throw notFound("Transaksi tidak ditemukan.");
 
         const projectId = input.projectId ?? existing.projectId;
@@ -241,6 +324,7 @@ export const transactionService = {
           input.catalogId !== undefined ? input.catalogId : existing.catalogId;
         const type = input.type ?? existing.type;
         await requireContext(projectId, catalogId, type, true, tx);
+        const replaceAttachments = uploaded.length > 0 || clearAttachment;
 
         const updated = await tx.transaction.update({
           where: { id },
@@ -253,27 +337,43 @@ export const transactionService = {
               : {}),
             ...(input.amount !== undefined ? { amount: new Prisma.Decimal(input.amount) } : {}),
             ...(input.description !== undefined ? { description: input.description } : {}),
-            ...(attachmentPath !== undefined ? { attachmentPath } : {}),
+            ...(replaceAttachments ? { attachmentPath: null } : {}),
+            ...(replaceAttachments
+              ? {
+                  attachments: {
+                    deleteMany: {},
+                    create: attachmentCreateData(uploaded),
+                  },
+                }
+              : {}),
           },
           include: {
             project: { select: { name: true } },
             catalog: { select: { name: true } },
+            attachments: true,
           },
         });
-        return { transaction: updated, previousPath: existing.attachmentPath };
+        return {
+          transaction: updated,
+          previousPath: existing.attachmentPath,
+          previousUrls: existing.attachments.map((attachment) => attachment.url),
+        };
       });
 
-      // A new file or an explicit clear (null) replaces the old attachment.
-      if (
-        attachmentPath !== undefined &&
-        previousPath &&
-        previousPath !== attachmentPath
-      ) {
+      if (uploaded.length || clearAttachment) {
+        await removeStoredAttachments(
+          previousUrls.map((url) => ({
+            url,
+            fileName: "",
+            contentType: "",
+            size: 0,
+          })),
+        );
         await removeAttachmentFile(previousPath);
       }
       return serialize(transaction);
     } catch (error) {
-      await removeAttachmentFile(attachmentPath ?? null);
+      await removeStoredAttachments(uploaded);
       throw error;
     }
   },
@@ -281,7 +381,10 @@ export const transactionService = {
   async deleteTransaction(id: string): Promise<{ id: string }> {
     const transaction = await prisma.transaction.findUnique({
       where: { id },
-      include: { project: { select: { status: true } } },
+      include: {
+        project: { select: { status: true } },
+        attachments: true,
+      },
     });
     if (!transaction) throw notFound("Transaksi tidak ditemukan.");
     if (transaction.project.status === "ARCHIVED") {
@@ -289,6 +392,14 @@ export const transactionService = {
     }
 
     await prisma.transaction.delete({ where: { id } });
+    await removeStoredAttachments(
+      transaction.attachments.map((attachment) => ({
+        url: attachment.url,
+        fileName: attachment.fileName,
+        contentType: attachment.contentType,
+        size: attachment.size,
+      })),
+    );
     await removeAttachmentFile(transaction.attachmentPath);
     return { id };
   },

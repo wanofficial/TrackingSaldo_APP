@@ -3,7 +3,7 @@ import path from "node:path";
 
 const nextConfig: NextConfig = {
   outputFileTracingRoot: path.resolve(process.cwd(), ".."),
-  serverExternalPackages: ["pdfkit"],
+  serverExternalPackages: ["pdfkit", "@vercel/blob"],
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {

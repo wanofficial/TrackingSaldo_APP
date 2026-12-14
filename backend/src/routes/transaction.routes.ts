@@ -16,3 +16,4 @@ transactionRoutes.get("/:id", transactionController.getById);
 transactionRoutes.put("/:id", uploadAttachment, validate(updateTransactionSchema), transactionController.update);
 transactionRoutes.delete("/:id", transactionController.remove);
 transactionRoutes.get("/:id/attachment", transactionController.download);
+transactionRoutes.get("/:id/attachments/:attachmentId", transactionController.downloadAttachment);

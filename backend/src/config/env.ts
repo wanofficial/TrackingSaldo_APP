@@ -11,6 +11,7 @@ const envSchema = z.object({
   LOGIN_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(5),
   UPLOAD_DIR: z.string().default("./uploads"),
   MAX_ATTACHMENT_MB: z.coerce.number().positive().default(5),
+  MAX_ATTACHMENT_FILES: z.coerce.number().int().positive().default(10),
   ALLOW_ATTACHMENTS: z
     .enum(["true", "false"])
     .default("false")

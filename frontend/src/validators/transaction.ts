@@ -44,17 +44,18 @@ export const transactionFormSchema = z
       .max(2000, "Keterangan maksimal 2000 karakter"),
     clearAttachment: z.boolean().optional(),
     // Do not evaluate `File` at module load: client components are prerendered on the server.
-    attachment: z
-      .custom<File>(
-        (value) => typeof File !== "undefined" && value instanceof File,
-        "Lampiran tidak valid",
+    attachments: z
+      .array(
+        z.custom<File>(
+          (value) => typeof File !== "undefined" && value instanceof File,
+          "Lampiran tidak valid",
+        ),
       )
-      .optional()
-      .nullable(),
+      .max(10, "Maksimal 10 lampiran"),
   })
   .refine(
-    (data) => !data.attachment || data.attachment.size <= 5 * 1024 * 1024,
-    { message: "Ukuran lampiran maksimal 5 MB", path: ["attachment"] },
+    (data) => data.attachments.every((file) => file.size <= 5 * 1024 * 1024),
+    { message: "Ukuran setiap lampiran maksimal 5 MB", path: ["attachments"] },
   );
 
 export type TransactionFormValues = z.infer<typeof transactionFormSchema>;

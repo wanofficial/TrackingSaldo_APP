@@ -1,6 +1,14 @@
 import type { FlowType } from "./catalog";
 import type { PaginationMeta } from "./api";
 
+export interface TransactionAttachment {
+  id: string;
+  fileName: string;
+  contentType: string;
+  size: number;
+  legacy: boolean;
+}
+
 export interface Transaction {
   id: string;
   projectId: string;
@@ -11,6 +19,7 @@ export interface Transaction {
   description: string;
   attachmentPath: string | null;
   hasAttachment: boolean;
+  attachments: TransactionAttachment[];
   createdAt: string;
   updatedAt: string;
 }
@@ -33,7 +42,7 @@ export interface TransactionInput {
   transactionDate: string;
   amount: string;
   description: string;
-  /** Set on update to remove the stored attachment without uploading a new one. */
+  /** Set on update to remove all stored attachments without uploading new ones. */
   clearAttachment?: true;
 }
 

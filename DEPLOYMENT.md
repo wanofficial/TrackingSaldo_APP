@@ -14,7 +14,10 @@ The Next.js app now serves both the UI and `/api/*` from one Vercel project. A N
    | `JWT_SECRET` | Long random secret, at least 32 characters |
    | `NODE_ENV` | `production` |
    | `COOKIE_SAME_SITE` | `lax` |
-   | `ALLOW_ATTACHMENTS` | `false` |
+   | `ALLOW_ATTACHMENTS` | `true` |
+   | `NEXT_PUBLIC_ALLOW_ATTACHMENTS` | `true` |
+   | `MAX_ATTACHMENT_FILES` | `10` |
+   | `MAX_ATTACHMENT_MB` | `5` |
    | `APP_TIMEZONE` | `Asia/Jakarta` |
    | `CORS_ORIGIN` | The deployed origin, e.g. `https://your-project.vercel.app` |
 
@@ -41,6 +44,12 @@ If you are starting with an empty database, create the initial admin after migra
 npm run admin:create -- --email=admin@example.com --password=YOUR_LONG_PASSWORD
 ```
 
+## Transaction attachments
+
+Create a private Vercel Blob store and connect it to the Vercel project. The connection adds `BLOB_READ_WRITE_TOKEN` for production and preview deployments. Set `ALLOW_ATTACHMENTS=true` and `NEXT_PUBLIC_ALLOW_ATTACHMENTS=true` in those environments. The form accepts up to 10 JPG, PNG, WEBP, or PDF files, with a 5 MB limit per file.
+
+The attachment table migration is applied with the other Prisma migrations. New files are stored in private Vercel Blob storage and downloaded through the authenticated transaction API. Existing local attachment paths remain read-only compatibility records.
+
 ## Optional MySQL data copy
 
 The existing MySQL database is not modified. The migration script copies projects, catalogs, transactions, and admin password hashes to an empty PostgreSQL target, omits sessions, and defaults to dry-run.
@@ -61,6 +70,6 @@ The existing MySQL database is not modified. The migration script copies project
 
 ## Limitations
 
-- Attachments must stay disabled (`ALLOW_ATTACHMENTS=false`) unless persistent object storage is added; serverless local files are not durable.
+- Serverless local files are not durable; use the private Vercel Blob store described above for transaction attachments.
 - Check current Vercel and database provider free-plan limits. Free tiers may pause or change, so keep an independent backup for important financial data.
 - Verify `/api/health`, login, a protected endpoint, and report totals after deployment.

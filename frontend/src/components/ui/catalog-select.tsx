@@ -9,6 +9,7 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
+import { flushSync } from "react-dom";
 import { cn } from "@/lib/utils";
 import { controlStyles } from "./form";
 
@@ -110,8 +111,10 @@ export function CatalogSelect({
   };
 
   const choose = (nextValue: string) => {
-    setClosedAfterSelection(true);
-    setOpen(false);
+    flushSync(() => {
+      setClosedAfterSelection(true);
+      setOpen(false);
+    });
     onChange(nextValue);
     onBlur?.();
   };

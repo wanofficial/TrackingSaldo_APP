@@ -52,8 +52,10 @@ export function CatalogSelect({
   const listRef = useRef<HTMLUListElement>(null);
   const wasOpenRef = useRef(false);
   const [open, setOpen] = useState(false);
+  const [closedAfterSelection, setClosedAfterSelection] = useState(false);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
+  const menuOpen = open && !closedAfterSelection;
 
   const items = useMemo(() => {
     const all = [{ id: "", name: emptyLabel }, ...options];
@@ -67,7 +69,7 @@ export function CatalogSelect({
     (value ? placeholder : emptyLabel);
 
   useEffect(() => {
-    if (!open) return;
+    if (!menuOpen) return;
     const closeOnOutsideClick = (event: PointerEvent) => {
       if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
         setOpen(false);
@@ -76,37 +78,39 @@ export function CatalogSelect({
     };
     document.addEventListener("pointerdown", closeOnOutsideClick);
     return () => document.removeEventListener("pointerdown", closeOnOutsideClick);
-  }, [onBlur, open]);
+  }, [menuOpen, onBlur]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!menuOpen) return;
     searchRef.current?.focus();
-  }, [open]);
+  }, [menuOpen]);
 
   useEffect(() => {
-    if (wasOpenRef.current && !open) buttonRef.current?.focus();
-    wasOpenRef.current = open;
-  }, [open]);
+    if (wasOpenRef.current && !menuOpen) buttonRef.current?.focus();
+    wasOpenRef.current = menuOpen;
+  }, [menuOpen]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!menuOpen) return;
     listRef.current
       ?.querySelector<HTMLElement>(`[data-option-index="${activeIndex}"]`)
       ?.scrollIntoView({ block: "nearest" });
-  }, [activeIndex, open]);
+  }, [activeIndex, menuOpen]);
 
   const toggleOpen = () => {
     if (disabled) return;
-    if (open) {
+    if (menuOpen) {
       setOpen(false);
       return;
     }
+    setClosedAfterSelection(false);
     setQuery("");
     setActiveIndex(Math.max(0, options.findIndex((option) => option.id === value)));
     setOpen(true);
   };
 
   const choose = (nextValue: string) => {
+    setClosedAfterSelection(true);
     setOpen(false);
     onChange(nextValue);
     onBlur?.();
@@ -141,18 +145,21 @@ export function CatalogSelect({
         disabled={disabled}
         aria-label={ariaLabel}
         aria-haspopup="listbox"
-        aria-expanded={open}
-        aria-controls={open ? listId : undefined}
+        aria-expanded={menuOpen}
+        aria-controls={menuOpen ? listId : undefined}
         onClick={toggleOpen}
         className={cn(controlStyles, "flex items-center justify-between gap-2 text-left")}
       >
         <span className={cn("truncate", !value && "text-muted/70")}>{selectedLabel}</span>
         <ChevronDown
-          className={cn("h-4 w-4 shrink-0 text-muted transition-transform", open && "rotate-180")}
+          className={cn(
+            "h-4 w-4 shrink-0 text-muted transition-transform",
+            menuOpen && "rotate-180",
+          )}
           aria-hidden
         />
       </button>
-      {open && !disabled && (
+      {menuOpen && !disabled && (
         <div className="absolute left-0 right-0 top-full z-30 mt-1.5 overflow-hidden rounded-xl border border-border-pink bg-white card-shadow">
           <div className="flex items-center gap-2 border-b border-border-pink px-3 py-2">
             <Search className="h-4 w-4 shrink-0 text-muted" aria-hidden />

@@ -248,15 +248,21 @@ function TransactionFormModal({
               control={control}
               name="catalogId"
               render={({ field }) => (
-                <CatalogSelect
+                <Select
                   value={field.value}
                   onChange={field.onChange}
                   onBlur={field.onBlur}
                   name={field.name}
                   disabled={busy || !projectId}
-                  options={options}
-                  emptyLabel="Tanpa katalog"
-                />
+                  aria-label="Katalog (opsional)"
+                >
+                  <option value="">Tanpa katalog</option>
+                  {options.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.name}
+                    </option>
+                  ))}
+                </Select>
               )}
             />
           </Field>

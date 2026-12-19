@@ -729,7 +729,7 @@ export function TransactionsView() {
     catalogId: "",
     from: "",
     to: "",
-    sortBy: "transactionDate",
+    sortBy: "createdAt",
     sortOrder: "desc",
   });
   const [search, setSearch] = useState("");

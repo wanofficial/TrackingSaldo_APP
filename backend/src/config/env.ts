@@ -14,7 +14,7 @@ const envSchema = z.object({
   MAX_ATTACHMENT_FILES: z.coerce.number().int().positive().default(10),
   ALLOW_ATTACHMENTS: z
     .enum(["true", "false"])
-    .default("false")
+    .default("true")
     .transform((value) => value === "true"),
   COOKIE_SAME_SITE: z.enum(["lax", "strict", "none"]).default("lax"),
   APP_TIMEZONE: z.string().default("Asia/Jakarta"),

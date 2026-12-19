@@ -28,6 +28,7 @@ export function Field({
   hint,
   error,
   required,
+  group = false,
   children,
   className,
 }: {
@@ -35,11 +36,13 @@ export function Field({
   hint?: string;
   error?: string;
   required?: boolean;
+  group?: boolean;
   children: ReactNode;
   className?: string;
 }) {
-  return (
-    <label className={cn("flex flex-col gap-1.5", className)}>
+  const classes = cn("flex flex-col gap-1.5", className);
+  const content = (
+    <>
       <span className="text-xs font-semibold text-ink">
         {label}
         {required && <span className="ml-1 text-expense">*</span>}
@@ -47,6 +50,16 @@ export function Field({
       {children}
       {hint && !error && <span className="text-[11px] text-muted">{hint}</span>}
       {error && <span className="text-[11px] font-medium text-expense">{error}</span>}
-    </label>
+    </>
+  );
+
+  // Labels cannot contain multiple interactive controls (e.g. file input plus
+  // a checkbox); render a labelled group instead so every control works.
+  return group ? (
+    <div role="group" aria-label={label} className={classes}>
+      {content}
+    </div>
+  ) : (
+    <label className={classes}>{content}</label>
   );
 }

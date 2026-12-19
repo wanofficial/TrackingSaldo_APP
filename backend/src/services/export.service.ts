@@ -270,18 +270,20 @@ function buildCatalogSheet(workbook: ExcelJS.Workbook, data: ReportData) {
   const sheet = createTable(
     workbook,
     "Per Katalog",
-    ["Nama Katalog", "Jenis", "Total", "Transaksi"],
-    [32, 16, 20, 12],
+    ["Nama Katalog", "Jenis", "Kode Proyek", "Nama Proyek", "Total", "Transaksi"],
+    [32, 16, 22, 32, 20, 12],
   );
 
   for (const row of data.catalogs) {
     const excelRow = sheet.addRow([
       row.name,
       typeLabel(row.type),
+      row.projectCode,
+      row.projectName,
       0,
       row.transactionCount,
     ]);
-    formatMoneyCell(excelRow, 3, row.totalAmount);
+    formatMoneyCell(excelRow, 5, row.totalAmount);
   }
 }
 
@@ -676,6 +678,7 @@ export const exportService = {
         [
           { header: "Nama Katalog", ratio: 2.8 },
           { header: "Jenis", ratio: 1 },
+          { header: "Proyek", ratio: 2.2 },
           { header: "Transaksi", ratio: 0.9, align: "right" },
           { header: "Total", ratio: 1.5, align: "right" },
         ],
@@ -684,6 +687,7 @@ export const exportService = {
       data.catalogs.map((row) => [
         row.name,
         typeLabel(row.type),
+        `${row.projectCode} — ${row.projectName}`,
         row.transactionCount.toLocaleString("id-ID"),
         formatIDR(row.totalAmount),
       ]),

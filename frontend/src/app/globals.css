@@ -20,6 +20,10 @@
 }
 
 @layer base {
+  :root {
+    color-scheme: light;
+  }
+
   * {
     border-color: var(--color-border-pink);
   }
@@ -40,6 +44,17 @@
   select,
   textarea {
     color-scheme: light;
+  }
+
+  select,
+  select option,
+  select optgroup {
+    color-scheme: light;
+  }
+
+  select option {
+    background-color: #ffffff;
+    color: #382630;
   }
 }
 

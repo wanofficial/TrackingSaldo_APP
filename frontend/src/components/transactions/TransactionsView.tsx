@@ -44,8 +44,6 @@ import { Pagination } from "@/components/ui/pagination";
 import { StatCard } from "@/components/ui/stat-card";
 import { transactionFormSchema, type TransactionFormValues } from "@/validators/transaction";
 
-const attachmentsEnabled = process.env.NEXT_PUBLIC_ALLOW_ATTACHMENTS === "true";
-
 function isImageFileName(name: string | null | undefined): boolean {
   return Boolean(name && /\.(jpe?g|png|webp)$/i.test(name));
 }
@@ -144,6 +142,7 @@ function TransactionFormModal({
   const savedPreviewUrl =
     transaction?.hasAttachment &&
     !clearAttachment &&
+    selectedFiles.length === 0 &&
     (savedAttachment || transaction.attachmentPath)
       ? transactionService.attachmentUrl(
           transaction.id,
@@ -301,12 +300,9 @@ function TransactionFormModal({
           </Field>
           <Field
             label="Lampiran"
+            group
             error={errors.attachments?.message}
-            hint={
-              attachmentsEnabled
-                ? "JPG, PNG, WEBP, atau PDF · pilih 2 file atau lebih · maksimal 5 MB per file"
-                : "Fitur lampiran sedang dinonaktifkan."
-            }
+            hint="JPG, PNG, WEBP, atau PDF · pilih 2 file atau lebih · maksimal 5 MB per file"
           >
             <div className="flex flex-wrap items-center gap-2">
               <input
@@ -314,11 +310,16 @@ function TransactionFormModal({
                 type="file"
                 multiple
                 accept="image/jpeg,image/png,image/webp,application/pdf"
-                disabled={busy || !attachmentsEnabled}
-                onChange={(event) => handleAttachmentChange(event.target.files)}
+                disabled={busy}
+                onChange={(event) => {
+                  handleAttachmentChange(event.target.files);
+                  // Clearing lets the same file be selected again after removal.
+                  event.target.value = "";
+                }}
+                aria-label="Pilih file lampiran"
                 className="min-w-[180px] flex-1 rounded-xl border border-border-pink bg-light-pink px-3 py-2 text-xs text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-blush file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-primary-deep"
               />
-              {attachmentsEnabled && transaction?.hasAttachment && !clearAttachment && (
+              {transaction?.hasAttachment && !clearAttachment && selectedFiles.length === 0 && (
                 <label className="flex items-center gap-2 text-xs text-muted">
                   <input
                     type="checkbox"
@@ -350,7 +351,7 @@ function TransactionFormModal({
                 ))}
               </ul>
             )}
-            {transaction?.hasAttachment && !clearAttachment && (
+            {transaction?.hasAttachment && !clearAttachment && selectedFiles.length === 0 && (
               <div className="mt-2 flex flex-wrap gap-2">
                 {transaction.attachments.map((attachment) => (
                   <a

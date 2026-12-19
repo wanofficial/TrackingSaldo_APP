@@ -171,7 +171,7 @@ export function ProjectDetail({ id }: { id: string }) {
                 <table className="w-full min-w-[520px] text-sm">
                   <thead>
                     <tr className="border-b border-border-pink text-left text-[11px] uppercase tracking-wide text-muted">
-                      <th className="py-2">Tanggal</th>
+                      <th className="py-2">Tanggal / Dibuat</th>
                       <th className="py-2">Keterangan</th>
                       <th className="py-2">Katalog</th>
                       <th className="py-2 text-right">Jumlah</th>
@@ -180,8 +180,11 @@ export function ProjectDetail({ id }: { id: string }) {
                   <tbody className="divide-y divide-border-pink">
                     {project.recentTransactions.map((transaction) => (
                       <tr key={transaction.id}>
-                        <td className="py-3 text-xs text-muted">
-                          {formatDate(transaction.transactionDate)}
+                        <td className="whitespace-nowrap py-3 text-xs text-muted">
+                          <p>{formatDate(transaction.transactionDate)}</p>
+                          <p className="mt-0.5 text-[10px] text-muted/80">
+                            Dibuat {formatDateTime(transaction.createdAt)}
+                          </p>
                         </td>
                         <td className="py-3 font-medium text-ink">{transaction.description}</td>
                         <td className="py-3 text-xs text-muted">

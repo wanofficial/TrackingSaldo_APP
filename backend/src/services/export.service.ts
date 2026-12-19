@@ -5,7 +5,7 @@ import { Prisma } from "@prisma/client";
 import { env } from "../config/env";
 import { prisma } from "../config/prisma";
 import { badRequest, notFound } from "../utils/errors";
-import { reportService } from "./report.service";
+import { assertReportLookupFilters, reportService } from "./report.service";
 import { transactionService } from "./transaction.service";
 import type {
   CatalogReportRow,
@@ -97,6 +97,7 @@ function fileStamp(): string {
 }
 
 async function loadReportData(filters: ReportFilters): Promise<ReportData> {
+  assertReportLookupFilters(filters);
   const [totals, monthly, catalogs, projects, transactions, project, catalog] =
     await Promise.all([
       reportService.summary(filters),

@@ -59,9 +59,14 @@ export const transactionService = {
     await apiFetch(`/transactions/${id}`, { method: "DELETE" });
   },
 
-  attachmentUrl(id: string, attachmentId?: string): string {
-    return attachmentId
+  attachmentUrl(
+    id: string,
+    attachmentId?: string,
+    options: { preview?: boolean } = {},
+  ): string {
+    const url = attachmentId
       ? `${API_BASE_URL}/transactions/${id}/attachments/${attachmentId}`
       : `${API_BASE_URL}/transactions/${id}/attachment`;
+    return options.preview ? `${url}?preview=1` : url;
   },
 };

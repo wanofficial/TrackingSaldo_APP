@@ -1,3 +1,4 @@
+import { createReadStream } from "node:fs";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { Request, Response } from "express";
@@ -22,8 +23,16 @@ function attachmentFiles(req: Request): AttachmentFile[] {
   }));
 }
 
-function safeContentDisposition(fileName: string): string {
-  return `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`;
+function safeContentDisposition(
+  fileName: string,
+  disposition: "inline" | "attachment",
+): string {
+  return `${disposition}; filename*=UTF-8''${encodeURIComponent(fileName)}`;
+}
+
+function isPreviewRequest(req: Request): boolean {
+  const preview = typeof req.query.preview === "string" ? req.query.preview : "";
+  return preview === "1" || preview === "true";
 }
 
 export const transactionController = {
@@ -67,6 +76,15 @@ export const transactionController = {
   async download(req: Request, res: Response) {
     const attachment = await transactionService.getAttachment(routeParam(req, "id"));
     if (!attachment.legacy) throw badRequest("Lampiran tidak valid.");
+    if (isPreviewRequest(req)) {
+      res.type(attachment.fileName);
+      res.setHeader(
+        "Content-Disposition",
+        safeContentDisposition(attachment.fileName, "inline"),
+      );
+      await pipeline(createReadStream(attachment.filePath), res);
+      return;
+    }
     res.download(attachment.filePath, attachment.fileName);
   },
 
@@ -77,7 +95,13 @@ export const transactionController = {
     );
     if (attachment.legacy) throw badRequest("Lampiran tidak valid.");
     res.setHeader("Content-Type", attachment.contentType);
-    res.setHeader("Content-Disposition", safeContentDisposition(attachment.fileName));
+    res.setHeader(
+      "Content-Disposition",
+      safeContentDisposition(
+        attachment.fileName,
+        isPreviewRequest(req) ? "inline" : "attachment",
+      ),
+    );
     await pipeline(Readable.fromWeb(attachment.stream as never), res);
   },
 };

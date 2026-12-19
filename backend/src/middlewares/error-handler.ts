@@ -29,7 +29,11 @@ export function errorHandler(
     const message =
       error.code === "LIMIT_FILE_SIZE"
         ? `Ukuran lampiran maksimal ${env.MAX_ATTACHMENT_MB} MB.`
-        : "Lampiran tidak dapat diproses.";
+        : error.code === "LIMIT_FILE_COUNT" || error.code === "LIMIT_UNEXPECTED_FILE"
+          ? env.ALLOW_ATTACHMENTS
+            ? `Maksimal ${env.MAX_ATTACHMENT_FILES} lampiran per transaksi.`
+            : "Fitur lampiran sedang dinonaktifkan."
+          : "Lampiran tidak dapat diproses.";
     sendError(res, 400, "VALIDATION_ERROR", message);
     return;
   }

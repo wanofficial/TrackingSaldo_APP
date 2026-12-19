@@ -1,10 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { GetBlobResult } from "@vercel/blob";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../config/prisma";
-import { uploadDirectory } from "../middlewares/upload";
-import { attachmentService, type AttachmentFile, type StoredAttachment } from "./attachment.service";
+import { uploadDirectory } from "../config/storage";
+import {
+  attachmentService,
+  type AttachmentFile,
+  type AttachmentStream,
+  type StoredAttachment,
+} from "./attachment.service";
 import { badRequest, conflict, notFound } from "../utils/errors";
 import { buildTransactionWhere } from "../utils/transaction-filter";
 import type {
@@ -20,6 +24,17 @@ import type {
 
 const ZERO = new Prisma.Decimal(0);
 const EXPORT_MAX_ROWS = 50_000;
+// Serializes ledger mutations so two requests cannot both pass the balance
+// check before either write becomes visible.
+const LEDGER_LOCK_KEY = 764123901;
+
+type DbClient = Prisma.TransactionClient;
+
+interface BalancePair {
+  income: Prisma.Decimal;
+  expense: Prisma.Decimal;
+  balance: Prisma.Decimal;
+}
 
 type TransactionWithRelations = Prisma.TransactionGetPayload<{
   include: {
@@ -82,6 +97,82 @@ function totalsFrom(groups: Array<{ type: "INCOME" | "EXPENSE"; _sum: { amount: 
   };
 }
 
+function makePair(income = ZERO, expense = ZERO): BalancePair {
+  return { income, expense, balance: income.minus(expense) };
+}
+
+function addGroup(
+  pair: BalancePair,
+  type: "INCOME" | "EXPENSE",
+  amount: Prisma.Decimal | null,
+) {
+  const value = amount ?? ZERO;
+  if (type === "INCOME") pair.income = pair.income.plus(value);
+  else pair.expense = pair.expense.plus(value);
+  pair.balance = pair.income.minus(pair.expense);
+}
+
+async function lockLedger(db: DbClient) {
+  // pg_advisory_xact_lock returns PostgreSQL `void`; cast to text so Prisma's
+  // raw query deserializer receives a supported scalar type.
+  await db.$queryRaw`SELECT pg_advisory_xact_lock(${LEDGER_LOCK_KEY}::bigint)::text AS locked`;
+}
+
+async function projectBalances(
+  db: DbClient,
+  projectIds: string[],
+): Promise<Map<string, BalancePair>> {
+  const ids = [...new Set(projectIds)];
+  const balances = new Map<string, BalancePair>(ids.map((id) => [id, makePair()]));
+  if (ids.length === 0) return balances;
+
+  const groups = await db.transaction.groupBy({
+    by: ["projectId", "type"],
+    where: { projectId: { in: ids } },
+    _sum: { amount: true },
+  });
+  for (const group of groups) {
+    const pair = balances.get(group.projectId);
+    if (pair) addGroup(pair, group.type, group._sum.amount);
+  }
+  return balances;
+}
+
+function assertExpenseAllowed(
+  before: Map<string, BalancePair>,
+  after: Map<string, BalancePair>,
+  projectIds: string[],
+) {
+  for (const projectId of new Set(projectIds)) {
+    const previous = before.get(projectId) ?? makePair();
+    const next = after.get(projectId) ?? makePair();
+
+    // Only guard changes that add expense to the project. Editing metadata,
+    // reducing an expense, deleting an expense, or moving it out is allowed.
+    if (next.expense.lte(previous.expense)) continue;
+
+    // Legacy data may already be negative. Let it stay at the same deficit,
+    // but never allow a new expense to make it worse.
+    const floor = previous.balance.isNegative() ? previous.balance : ZERO;
+    if (next.balance.gte(floor)) continue;
+
+    const addedExpense = next.expense.minus(previous.expense);
+    const available = previous.balance;
+    const message = available.lte(ZERO)
+      ? available.isZero()
+        ? "Pengeluaran tidak dapat dicatat karena saldo proyek masih Rp 0,00. Catat pemasukan terlebih dahulu."
+        : `Pengeluaran tidak dapat dicatat karena saldo proyek minus Rp ${available.abs().toFixed(2)}. Catat pemasukan terlebih dahulu.`
+      : `Pengeluaran melebihi saldo proyek. Saldo tersedia Rp ${available.toFixed(2)}, jumlah pengeluaran Rp ${addedExpense.toFixed(2)}.`;
+
+    throw conflict(message, {
+      projectId,
+      available: available.toFixed(2),
+      requested: addedExpense.toFixed(2),
+      balance: next.balance.toFixed(2),
+    });
+  }
+}
+
 async function requireContext(
   projectId: string,
   catalogId: string | null,
@@ -109,15 +200,6 @@ async function requireContext(
     }
     if (mutable && catalog.status !== "ACTIVE") {
       throw conflict("Katalog nonaktif tidak dapat digunakan untuk transaksi.");
-    }
-  }
-
-  // Global business rule: an expense needs at least one income record somewhere.
-  // Amount/balance is intentionally not enforced; deletion is also not blocked.
-  if (mutable && type === "EXPENSE") {
-    const incomeCount = await db.transaction.count({ where: { type: "INCOME" } });
-    if (incomeCount === 0) {
-      throw conflict("Pengeluaran belum dapat dicatat karena belum ada transaksi pemasukan.");
     }
   }
 }
@@ -224,7 +306,7 @@ export const transactionService = {
   ): Promise<
     | { filePath: string; fileName: string; legacy: true }
     | {
-        stream: NonNullable<GetBlobResult["stream"]>;
+        stream: AttachmentStream["stream"];
         contentType: string;
         fileName: string;
         legacy: false;
@@ -245,7 +327,7 @@ export const transactionService = {
       const attachment = transaction.attachments[0];
       if (!attachment) throw notFound("Lampiran tidak ditemukan.");
       const result = await attachmentService.get(attachment.url);
-      if (!result || result.statusCode !== 200 || !result.stream) {
+      if (!result) {
         throw notFound("File lampiran tidak ditemukan.");
       }
       return {
@@ -273,10 +355,16 @@ export const transactionService = {
     let uploaded: StoredAttachment[] = [];
     try {
       uploaded = await attachmentService.upload(files);
-      // Re-check the project/catalog context in the same transaction as the write.
+      // Re-check the project/catalog context and balance rule in the same
+      // transaction as the write.
       const transaction = await prisma.$transaction(async (tx) => {
+        await lockLedger(tx);
         await requireContext(input.projectId, input.catalogId ?? null, input.type, true, tx);
-        return tx.transaction.create({
+        const before =
+          input.type === "EXPENSE"
+            ? await projectBalances(tx, [input.projectId])
+            : null;
+        const created = await tx.transaction.create({
           data: {
             projectId: input.projectId,
             catalogId: input.catalogId ?? null,
@@ -294,6 +382,11 @@ export const transactionService = {
             attachments: true,
           },
         });
+        if (before) {
+          const after = await projectBalances(tx, [input.projectId]);
+          assertExpenseAllowed(before, after, [input.projectId]);
+        }
+        return created;
       });
       return serialize(transaction);
     } catch (error) {
@@ -312,6 +405,7 @@ export const transactionService = {
     try {
       uploaded = await attachmentService.upload(files);
       const { transaction, previousPath, previousUrls } = await prisma.$transaction(async (tx) => {
+        await lockLedger(tx);
         const existing = await tx.transaction.findUnique({
           where: { id },
           include: { attachments: true },
@@ -324,6 +418,8 @@ export const transactionService = {
           input.catalogId !== undefined ? input.catalogId : existing.catalogId;
         const type = input.type ?? existing.type;
         await requireContext(projectId, catalogId, type, true, tx);
+        const affectedProjects = [existing.projectId, projectId];
+        const before = await projectBalances(tx, affectedProjects);
         const replaceAttachments = uploaded.length > 0 || clearAttachment;
 
         const updated = await tx.transaction.update({
@@ -353,6 +449,8 @@ export const transactionService = {
             attachments: true,
           },
         });
+        const after = await projectBalances(tx, affectedProjects);
+        assertExpenseAllowed(before, after, affectedProjects);
         return {
           transaction: updated,
           previousPath: existing.attachmentPath,

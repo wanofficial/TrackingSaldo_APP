@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../config/prisma";
+import { notFound } from "../utils/errors";
 import { buildTransactionWhere } from "../utils/transaction-filter";
 import type {
   CatalogReportRow,
@@ -10,6 +11,17 @@ import type {
 import type { ReportFilters } from "../validators/report.validator";
 
 const ZERO = new Prisma.Decimal(0);
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Invalid UUIDs must return 404 instead of reaching Prisma's UUID decoder (P2023). */
+export function assertReportLookupFilters(filters: ReportFilters) {
+  if (filters.projectId && !UUID_PATTERN.test(filters.projectId)) {
+    throw notFound("Proyek tidak ditemukan.");
+  }
+  if (filters.catalogId && !UUID_PATTERN.test(filters.catalogId)) {
+    throw notFound("Katalog tidak ditemukan.");
+  }
+}
 
 interface AmountGroup {
   _sum: { amount: Prisma.Decimal | null };
@@ -60,6 +72,7 @@ function monthRange(start: string, end: string): string[] {
 
 export const reportService = {
   async summary(filters: ReportFilters): Promise<ReportTotals> {
+    assertReportLookupFilters(filters);
     const groups = await prisma.transaction.groupBy({
       by: ["type"],
       where: buildTransactionWhere(filters),
@@ -72,6 +85,7 @@ export const reportService = {
   },
 
   async monthly(filters: ReportFilters): Promise<MonthlyReportPoint[]> {
+    assertReportLookupFilters(filters);
     const groups = await prisma.transaction.groupBy({
       by: ["transactionDate", "type"],
       where: buildTransactionWhere(filters),
@@ -110,6 +124,7 @@ export const reportService = {
   },
 
   async byCatalog(filters: ReportFilters): Promise<CatalogReportRow[]> {
+    assertReportLookupFilters(filters);
     const groups = await prisma.transaction.groupBy({
       by: ["catalogId", "type"],
       where: buildTransactionWhere(filters),
@@ -161,6 +176,7 @@ export const reportService = {
   },
 
   async byProject(filters: ReportFilters): Promise<ProjectReportRow[]> {
+    assertReportLookupFilters(filters);
     const groups = await prisma.transaction.groupBy({
       by: ["projectId", "type"],
       where: buildTransactionWhere(filters),

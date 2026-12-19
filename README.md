@@ -110,7 +110,7 @@ Verification: backend `typecheck`, frontend `build`, `npm run smoke:catalogs` (2
 
 Backend endpoints under `/api/transactions`: `GET /` (project/catalog/type/date-range/search filters, sorting, pagination), `POST /`, `GET /:id`, `PUT /:id`, `DELETE /:id`, `GET /:id/attachment`. The list `meta` carries income/expense/balance totals computed over the **full filtered set** with Prisma `groupBy` on `Decimal`, not just the current page. Amounts are validated decimal strings (max 2 fraction digits, > 0). **The catalog is optional** (`catalogId` may be omitted, `null`, or an empty multipart field); when supplied, project/catalog/type consistency is checked in the service and enforced by the composite FK. Archived projects and inactive catalogs reject new/updated transactions; archived projects also reject transaction deletion. Catalog-less transactions still count toward summaries and appear as “Tanpa katalog” rows in the by-catalog report.
 
-Attachments are behind `ALLOW_ATTACHMENTS` (default `false`). When enabled: 5 MB limit, JPG/PNG/WEBP/PDF only, stored under `backend/uploads/`, downloaded through a path-validated endpoint, and removed with the transaction. Frontend reads `NEXT_PUBLIC_ALLOW_ATTACHMENTS` to show or disable the upload field.
+Attachments are enabled by default (`ALLOW_ATTACHMENTS=true`; set `false` to disable upload handling). Up to 10 files per transaction, 5 MB each, JPG/PNG/WEBP/PDF only. When `BLOB_READ_WRITE_TOKEN` is configured, files are stored in private Vercel Blob storage; otherwise a local fallback stores them under `UPLOAD_DIR` (default `backend/uploads`, or `frontend/uploads` when hosted by the frontend; both are gitignored). The transaction form accepts multiple files in one pick or across picks. The transaction table lists each attachment with preview (`?preview=1`, inline) and download (attachment disposition) actions through authenticated `/api/transactions/:id/attachments/:attachmentId` (and legacy `:id/attachment`), and files are replaced or removed with the transaction. The frontend always exposes the picker and does not need `NEXT_PUBLIC_ALLOW_ATTACHMENTS`.
 
 Frontend: `/transactions` with summary cards, project → type → catalog cascading filters, date range, search, sorting, pagination, pink modal form (React Hook Form + Zod), delete confirmation, and mobile cards. `?projectId=` from the project detail page preselects the project; Next 16 `useSearchParams` usage is wrapped in `Suspense`.
 
@@ -161,11 +161,22 @@ Verification: backend `typecheck`/`build`, `npm run smoke:auth` (public health 2
 
 ## Phase 9 status (completed)
 
-Backend tests use Vitest (`npm test`): unit tests cover `buildTransactionWhere`, Zod schemas (including the optional catalog field), and P2002 error serialization; the Supertest suite covers public health, protected 401s, generic auth failures, secure cookie login, full CRUD + decimal totals, invalid filters, XLSX/PDF export, logout invalidation, duplicate keys, merged date validation, archived-project rules, zero-filled monthly buckets, deterministic pagination, export filter validation, optional-catalog create/update/clear, and multipart/attachment clearing. Tests run against a separate `tracking_saldo_test` database (`npm run db:test` prepares it), leaving development data untouched. 30 tests pass.
+Backend tests use Vitest (`npm test`): unit tests cover `buildTransactionWhere`, Zod schemas (including the optional catalog field), P2002 error serialization, and local binary-safe attachment fallback; the Supertest suite covers public health, protected 401s, generic auth failures, secure cookie login, full CRUD + decimal totals, invalid filters, XLSX/PDF export, logout invalidation, duplicate keys, merged date validation, archived-project rules, zero-filled monthly buckets, deterministic pagination, export filter validation, optional-catalog create/update/clear, and multipart attachments (multiple files per transaction, preview vs download disposition, replacement, clearing). Tests run against a separate `tracking_saldo_test` database (`npm run db:test` prepares it), leaving development data untouched. 33 tests pass.
 
 Production preparation is documented in `DEPLOYMENT.md`: one Next.js Vercel project hosts the UI and API route, using PostgreSQL and an optional guarded MySQL data copy. The browser calls same-origin `/api/*`.
 
 Verification: backend `npm test` (30 passed), `typecheck`, `build`, `db:verify` (nullable catalog accepted, cross-project/wrong-type still rejected); frontend `build`, `lint`; runtime `/login`, `/dashboard`, `/reports`, `/projects`, `/transactions` → 200; API health → 200. No credentials are stored in the repository.
+
+## Dashboard music
+
+The dashboard includes a music card (`Musik untuk menemanimu`) for searching a song title or pasting a song URL, then playing it inline with play/pause, seek, volume, and optional YouTube/Spotify links. Audio and metadata are proxied through same-origin Route Handlers under `frontend/src/app/api/music/`:
+
+- `GET /api/music/search?q=...` — runs `prepare` → `fetch` and returns normalized song metadata.
+- `GET /api/music/prepare?q=...` — resolves a song name/URL to a song ID.
+- `GET /api/music/fetch?id=...` — returns normalized song detail.
+- `GET /api/music/audio?id=...` — streams the audio, forwarding `Range` requests and `206 Partial Content`.
+
+The upstream base URL defaults to `https://bhindi1.ddns.net/music/api` and can be changed with server-side `MUSIC_API_BASE_URL` (never expose it as `NEXT_PUBLIC_`). The payload parser accepts common wrapper shapes (`data`, `result`, `song`, `track`, `urls`, etc.) and field variants for title, artist, thumbnail, duration, audio, YouTube, and Spotify. If the detail call fails after a song ID is resolved, the player falls back to the proxied audio endpoint for that ID.
 
 ## Roadmap
 
@@ -182,5 +193,5 @@ Verification: backend `npm test` (30 passed), `typecheck`, `build`, `db:verify` 
 ## Known items to resolve before production
 
 - `npm audit` reports advisories in Prisma 6 CLI dependencies and ExcelJS/uuid that require major upgrades (Prisma 7 / ExcelJS 3). Address deliberately in Phase 9 with compatibility testing rather than forcing a breaking change now.
-- Attachments use local storage in development only. Production upload requires object storage; otherwise `ALLOW_ATTACHMENTS=false` and the feature is documented as unavailable.
+- Attachments default to local filesystem storage for development. On Vercel serverless, local files are ephemeral; connect a private Vercel Blob store (`BLOB_READ_WRITE_TOKEN`) for durable production attachments, or set `ALLOW_ATTACHMENTS=false` to disable uploads explicitly. The Next API route encodes responses as binary-safe base64 so attachments, PDF, and XLSX downloads stay byte-exact.
 - A PostgreSQL provider/database and production secrets must be configured before production login or data operations can work.

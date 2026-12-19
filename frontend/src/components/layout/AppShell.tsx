@@ -38,7 +38,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {children}
         </main>
         <footer className="border-t border-border-pink px-6 py-4 text-center text-[11px] text-muted">
-          © {useCurrentYear() || ""} TrackingSaldo · Dibuat untuk mengelola keuangan proyek
+          © {useCurrentYear() || ""} TrackingSaldo · Dibuat untuk membantu pacar aku septiana sukma dewi 💗
         </footer>
       </div>
     </div>

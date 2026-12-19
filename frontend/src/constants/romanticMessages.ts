@@ -4,12 +4,12 @@ export interface RomanticMessage {
 }
 
 export const romanticMessages: RomanticMessage[] = [
-  { kind: "encouragement", text: "Semangat sayang! Kamu hebat, jangan lupa istirahat juga ya ❤️" },
-  { kind: "encouragement", text: "Pelan-pelan saja, tidak harus semuanya selesai hari ini." },
-  { kind: "encouragement", text: "Aku percaya kamu bisa melewati hari ini dengan baik." },
-  { kind: "encouragement", text: "Jangan terlalu keras sama diri sendiri ya, kamu sudah berusaha." },
-  { kind: "encouragement", text: "Satu langkah kecil hari ini tetap sebuah kemajuan." },
-  { kind: "encouragement", text: "Kalau capek, istirahat dulu. Kamu juga perlu dijaga." },
+  { kind: "encouragement", text: "Semangat sayang! Kamu hebat, jangan lupa istirahat juga ya ❤️, istirahat itu penting." },
+  { kind: "encouragement", text: "Pelan-pelan saja, tidak harus semuanya selesai hari ini, yang penting kelar kerjaan." },
+  { kind: "encouragement", text: "Aku percaya kamu bisa melewati hari ini dengan baik, karena aku selalu mendoakanmu." },
+  { kind: "encouragement", text: "Jangan terlalu keras sama diri sendiri ya, kamu sudah berusaha, kalo cape bilang." },
+  { kind: "encouragement", text: "Satu langkah kecil hari ini tetap sebuah kemajuan, maju sikit lagi ke jala raya." },
+  { kind: "encouragement", text: "Kalau capek, istirahat dulu. Kamu juga perlu dijaga, aku di sini." },
   { kind: "praise", text: "Kamu cantik, bukan cuma dari luar, tapi juga dari hati kamu. 💗" },
   { kind: "praise", text: "Hari ini ada satu orang yang bangga banget sama kamu." },
   { kind: "praise", text: "Kamu itu luar biasa, jangan pernah meragukan dirimu sendiri." },

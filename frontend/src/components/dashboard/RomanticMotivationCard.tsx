@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 const MIN_INTERVAL = 8000;
 const MAX_INTERVAL = 12000;
 const VISIBLE_MS = 4500;
-const TRANSITION_MS = 450;
+const TRANSITION_MS = 100;
 
 function randomBetween(min: number, max: number) {
   return Math.floor(Math.random() * (max - min + 1)) + min;
@@ -148,21 +148,9 @@ export function RomanticMotivationCard() {
           <div className="mb-2 flex items-center justify-between gap-3">
             <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-mauve">
               <Sparkles className="h-3.5 w-3.5 text-primary" />
-              Little love note
+              A little piece of my heart, written just for you ❤️
             </p>
             <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => setMuted((value) => !value)}
-                className={cn(
-                  "rounded-lg p-1.5 text-muted transition hover:bg-white/80 hover:text-primary-deep",
-                  muted && "bg-white/80 text-primary-deep",
-                )}
-                aria-label={muted ? "Suara dinonaktifkan" : "Nonaktifkan suara"}
-                title="Suara nonaktif secara default"
-              >
-                <VolumeX className="h-3.5 w-3.5" />
-              </button>
               <button
                 type="button"
                 onClick={manualNext}
@@ -189,7 +177,7 @@ export function RomanticMotivationCard() {
           </div>
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[11px] text-muted">Little reminder from someone who loves you ♡</p>
+            <p className="text-[11px] text-muted">Little reminder to septiana sukma dewi ♡</p>
             <div className="flex items-center gap-1.5" aria-hidden>
               {romanticMessages.map((_, i) => (
                 <span

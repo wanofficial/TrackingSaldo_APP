@@ -5,7 +5,9 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   CircleDollarSign,
-  Paperclip,
+  Download,
+  Eye,
+  FileText,
   Pencil,
   Plus,
   Search,
@@ -27,11 +29,15 @@ import {
   useTransactions,
   useUpdateTransaction,
 } from "@/hooks/useTransactions";
-import { formatCurrency, formatDate, todayIso } from "@/lib/format";
+import { formatCurrency, formatDate, formatDateTime, todayIso } from "@/lib/format";
 import { transactionService } from "@/services/transaction.service";
 import type { FlowType } from "@/types/catalog";
 import type { ProjectWithSummary } from "@/types/project";
-import type { TransactionInput, TransactionWithNames } from "@/types/transaction";
+import type {
+  TransactionAttachment,
+  TransactionInput,
+  TransactionWithNames,
+} from "@/types/transaction";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonClassName } from "@/components/ui/button";
 import { CatalogSelect } from "@/components/ui/catalog-select";
@@ -44,10 +50,273 @@ import { Pagination } from "@/components/ui/pagination";
 import { StatCard } from "@/components/ui/stat-card";
 import { transactionFormSchema, type TransactionFormValues } from "@/validators/transaction";
 
-const attachmentsEnabled = process.env.NEXT_PUBLIC_ALLOW_ATTACHMENTS === "true";
-
 function isImageFileName(name: string | null | undefined): boolean {
   return Boolean(name && /\.(jpe?g|png|webp)$/i.test(name));
+}
+
+function isImageAttachment(
+  attachment: Pick<TransactionAttachment, "fileName" | "contentType">,
+): boolean {
+  return attachment.contentType.startsWith("image/") || isImageFileName(attachment.fileName);
+}
+
+function formatFileSize(bytes: number): string {
+  if (!bytes) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function isSameFile(first: File, second: File): boolean {
+  return (
+    first.name === second.name &&
+    first.size === second.size &&
+    first.lastModified === second.lastModified
+  );
+}
+
+const amountThousandPattern = /\B(?=(\d{3})+(?!\d))/g;
+
+function groupAmountDigits(digits: string): string {
+  return digits.replace(amountThousandPattern, ".");
+}
+
+/**
+ * Formats typed text into a Rupiah display ("1.250.000,50") and the canonical
+ * decimal string the API expects ("1250000.50"). Dots group thousands and a
+ * comma is the decimal separator; a lone dot followed by at most two digits is
+ * also accepted as decimal so pasted "1250.50" still works.
+ */
+function parseAmountInput(text: string): { value: string; display: string } {
+  const cleaned = text.replace(/[^\d.,]/g, "");
+  const lastComma = cleaned.lastIndexOf(",");
+  const lastDot = cleaned.lastIndexOf(".");
+  let integerText = cleaned;
+  let fraction = "";
+  let hasDecimalSeparator = false;
+
+  if (lastComma !== -1) {
+    // Indonesian format: the comma is always the decimal separator.
+    integerText = cleaned.slice(0, lastComma);
+    fraction = cleaned.slice(lastComma + 1).replace(/\D/g, "").slice(0, 2);
+    hasDecimalSeparator = true;
+  } else if (lastDot !== -1) {
+    const tail = cleaned.slice(lastDot + 1);
+    // A dot followed by at most two digits is decimal; three or more group thousands.
+    if (tail.length <= 2) {
+      integerText = cleaned.slice(0, lastDot);
+      fraction = tail;
+      hasDecimalSeparator = true;
+    }
+  }
+
+  const whole = integerText.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+  const wholeDigits = whole || (hasDecimalSeparator ? "0" : "");
+  return {
+    value: `${wholeDigits}${fraction ? `.${fraction}` : ""}`,
+    display: `${groupAmountDigits(wholeDigits)}${hasDecimalSeparator ? `,${fraction}` : ""}`,
+  };
+}
+
+function AmountInput({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+}) {
+  // Keep the grouped text locally: the canonical value drops the trailing
+  // separator while the user is still typing the decimals.
+  const [display, setDisplay] = useState(() => parseAmountInput(value).display);
+  const lastValue = useRef(value);
+
+  useEffect(() => {
+    if (value === lastValue.current) return;
+    lastValue.current = value;
+    setDisplay(parseAmountInput(value).display);
+  }, [value]);
+
+  return (
+    <Input
+      value={display}
+      onChange={(event) => {
+        const parsed = parseAmountInput(event.target.value);
+        lastValue.current = parsed.value;
+        setDisplay(parsed.display);
+        onChange(parsed.value);
+      }}
+      onBlur={() => setDisplay((current) => current.replace(/,$/, ""))}
+      inputMode="decimal"
+      placeholder="0"
+      disabled={disabled}
+      className="text-right tabular-nums"
+      aria-label="Jumlah (Rp)"
+    />
+  );
+}
+
+function SelectedFileItem({
+  file,
+  disabled,
+  onRemove,
+}: {
+  file: File;
+  disabled: boolean;
+  onRemove: () => void;
+}) {
+  return (
+    <li className="flex items-center gap-2 rounded-lg bg-light-pink px-3 py-2 text-xs">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blush text-primary">
+        <FileText className="h-4 w-4" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-medium text-ink" title={file.name}>
+          {file.name}
+        </span>
+        <span className="block text-[10px] text-muted">{formatFileSize(file.size)}</span>
+      </span>
+      <button
+        type="button"
+        onClick={onRemove}
+        disabled={disabled}
+        className="shrink-0 rounded-lg p-1.5 text-expense transition hover:bg-white disabled:opacity-60"
+        aria-label={`Hapus ${file.name}`}
+        title="Hapus lampiran"
+      >
+        <Trash2 className="h-3.5 w-3.5" />
+      </button>
+    </li>
+  );
+}
+
+function SavedAttachmentItem({
+  transactionId,
+  attachment,
+}: {
+  transactionId: string;
+  attachment: TransactionAttachment;
+}) {
+  const previewUrl = transactionService.attachmentUrl(
+    transactionId,
+    attachment.legacy ? undefined : attachment.id,
+    { preview: true },
+  );
+  const downloadUrl = transactionService.attachmentUrl(
+    transactionId,
+    attachment.legacy ? undefined : attachment.id,
+  );
+  const isImage = isImageAttachment(attachment);
+  const meta = attachment.contentType === "application/octet-stream"
+    ? "Lampiran tersimpan"
+    : formatFileSize(attachment.size);
+
+  return (
+    <li className="flex items-center gap-2 rounded-lg bg-light-pink px-3 py-2 text-xs">
+      <span className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-blush text-primary">
+        {isImage ? (
+          <Image
+            src={previewUrl}
+            alt={`Pratinjau ${attachment.fileName}`}
+            fill
+            unoptimized
+            sizes="36px"
+            className="object-cover"
+          />
+        ) : (
+          <FileText className="h-4 w-4" />
+        )}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-medium text-ink" title={attachment.fileName}>
+          {attachment.fileName}
+        </span>
+        {meta && <span className="block text-[10px] text-muted">{meta}</span>}
+      </span>
+      <a
+        href={previewUrl}
+        target="_blank"
+        rel="noreferrer"
+        className="shrink-0 rounded-lg p-1.5 text-primary transition hover:bg-white"
+        aria-label={`Pratinjau ${attachment.fileName}`}
+        title="Pratinjau lampiran"
+      >
+        <Eye className="h-3.5 w-3.5" />
+      </a>
+      <a
+        href={downloadUrl}
+        download={attachment.fileName}
+        className="shrink-0 rounded-lg p-1.5 text-primary transition hover:bg-white"
+        aria-label={`Unduh ${attachment.fileName}`}
+        title="Unduh lampiran"
+      >
+        <Download className="h-3.5 w-3.5" />
+      </a>
+    </li>
+  );
+}
+
+function AttachmentLinkList({
+  transactionId,
+  attachments,
+  compact = false,
+}: {
+  transactionId: string;
+  attachments: TransactionAttachment[];
+  compact?: boolean;
+}) {
+  return (
+    <ul className={compact ? "flex flex-wrap gap-1.5" : "space-y-1.5"}>
+      {attachments.map((attachment) => {
+        const previewUrl = transactionService.attachmentUrl(
+          transactionId,
+          attachment.legacy ? undefined : attachment.id,
+          { preview: true },
+        );
+        const downloadUrl = transactionService.attachmentUrl(
+          transactionId,
+          attachment.legacy ? undefined : attachment.id,
+        );
+        return (
+          <li
+            key={attachment.id}
+            className={
+              compact
+                ? "inline-flex items-center gap-0.5 rounded-lg bg-light-pink px-2 py-1 text-[11px]"
+                : "flex items-center justify-center gap-0.5"
+            }
+          >
+            <span
+              className="max-w-[140px] truncate text-[11px] text-muted"
+              title={attachment.fileName}
+            >
+              {attachment.fileName}
+            </span>
+            <a
+              href={previewUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="shrink-0 rounded-lg p-1.5 text-primary transition hover:bg-blush"
+              aria-label={`Pratinjau ${attachment.fileName}`}
+              title="Pratinjau lampiran"
+            >
+              <Eye className="h-3.5 w-3.5" />
+            </a>
+            <a
+              href={downloadUrl}
+              download={attachment.fileName}
+              className="shrink-0 rounded-lg p-1.5 text-primary transition hover:bg-blush"
+              aria-label={`Unduh ${attachment.fileName}`}
+              title="Unduh lampiran"
+            >
+              <Download className="h-3.5 w-3.5" />
+            </a>
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 interface FilterState {
@@ -99,58 +368,32 @@ function TransactionFormModal({
   const catalogId = useWatch({ control, name: "catalogId" });
   const clearAttachment = useWatch({ control, name: "clearAttachment" });
   const selectedFiles = useWatch({ control, name: "attachments" }) ?? [];
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const previewUrlRef = useRef<string | null>(null);
   const catalogQuery = useCatalogs(projectId, { type, status: "ACTIVE", limit: 100 });
   const previousContext = useRef({ projectId, type });
 
-  useEffect(
-    () => () => {
-      if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
-    },
-    [],
-  );
-
   const handleAttachmentChange = (fileList: FileList | null) => {
     const files = Array.from(fileList ?? []);
-    setValue("attachments", files, { shouldValidate: true });
-    if (files.length) setValue("clearAttachment", false);
-
-    if (previewUrlRef.current) {
-      URL.revokeObjectURL(previewUrlRef.current);
-      previewUrlRef.current = null;
-    }
-    const imageFile = files.find((file) => file.type.startsWith("image/"));
-    if (imageFile) {
-      const url = URL.createObjectURL(imageFile);
-      previewUrlRef.current = url;
-      setPreviewUrl(url);
-    } else {
-      setPreviewUrl(null);
-    }
+    if (files.length === 0) return;
+    const currentFiles = getValues("attachments") ?? [];
+    const addedFiles = files.filter(
+      (file) => !currentFiles.some((existing) => isSameFile(existing, file)),
+    );
+    if (addedFiles.length === 0) return;
+    setValue("attachments", [...currentFiles, ...addedFiles], {
+      shouldValidate: true,
+      shouldDirty: true,
+    });
+    setValue("clearAttachment", false);
   };
 
   const removeSelectedFile = (index: number) => {
+    const currentFiles = getValues("attachments") ?? [];
     setValue(
       "attachments",
-      selectedFiles.filter((_file, fileIndex) => fileIndex !== index),
-      { shouldValidate: true },
+      currentFiles.filter((_file, fileIndex) => fileIndex !== index),
+      { shouldValidate: true, shouldDirty: true },
     );
   };
-
-  const savedAttachment = transaction?.attachments.find((attachment) =>
-    isImageFileName(attachment.fileName),
-  );
-  const savedPreviewUrl =
-    transaction?.hasAttachment &&
-    !clearAttachment &&
-    (savedAttachment || transaction.attachmentPath)
-      ? transactionService.attachmentUrl(
-          transaction.id,
-          savedAttachment?.legacy ? undefined : savedAttachment?.id,
-        )
-      : null;
-  const previewSrc = previewUrl ?? savedPreviewUrl;
 
   useEffect(() => {
     // Clear the catalog on EVERY project/type change, including A -> B -> A.
@@ -290,23 +533,25 @@ function TransactionFormModal({
           </Field>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Jumlah (Rp)" required error={errors.amount?.message} hint="Maksimal 2 angka desimal">
-            <Input
-              {...register("amount")}
-              inputMode="decimal"
-              placeholder="0.00"
-              disabled={busy}
-              className="text-right tabular-nums"
+          <Field
+            label="Jumlah (Rp)"
+            required
+            error={errors.amount?.message}
+            hint="Ribuan otomatis memakai titik · maksimal 2 angka desimal"
+          >
+            <Controller
+              control={control}
+              name="amount"
+              render={({ field }) => (
+                <AmountInput value={field.value} onChange={field.onChange} disabled={busy} />
+              )}
             />
           </Field>
           <Field
             label="Lampiran"
+            group
             error={errors.attachments?.message}
-            hint={
-              attachmentsEnabled
-                ? "JPG, PNG, WEBP, atau PDF · pilih 2 file atau lebih · maksimal 5 MB per file"
-                : "Fitur lampiran sedang dinonaktifkan."
-            }
+            hint="JPG, PNG, WEBP, atau PDF · pilih satu atau beberapa file sekaligus · maks. 10 file, 5 MB per file"
           >
             <div className="flex flex-wrap items-center gap-2">
               <input
@@ -314,11 +559,16 @@ function TransactionFormModal({
                 type="file"
                 multiple
                 accept="image/jpeg,image/png,image/webp,application/pdf"
-                disabled={busy || !attachmentsEnabled}
-                onChange={(event) => handleAttachmentChange(event.target.files)}
+                disabled={busy}
+                onChange={(event) => {
+                  handleAttachmentChange(event.target.files);
+                  // Clearing lets the same file be selected again after removal.
+                  event.target.value = "";
+                }}
+                aria-label="Pilih file lampiran"
                 className="min-w-[180px] flex-1 rounded-xl border border-border-pink bg-light-pink px-3 py-2 text-xs text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-blush file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-primary-deep"
               />
-              {attachmentsEnabled && transaction?.hasAttachment && !clearAttachment && (
+              {transaction?.hasAttachment && !clearAttachment && selectedFiles.length === 0 && (
                 <label className="flex items-center gap-2 text-xs text-muted">
                   <input
                     type="checkbox"
@@ -331,69 +581,40 @@ function TransactionFormModal({
               )}
             </div>
             {selectedFiles.length > 0 && (
-              <ul className="mt-2 space-y-1">
-                {selectedFiles.map((file, index) => (
-                  <li
-                    key={`${file.name}-${file.lastModified}`}
-                    className="flex items-center justify-between gap-2 rounded-lg bg-light-pink px-3 py-2 text-xs"
-                  >
-                    <span className="truncate text-ink">{file.name}</span>
-                    <button
-                      type="button"
-                      onClick={() => removeSelectedFile(index)}
-                      className="shrink-0 text-expense hover:underline"
+              <div className="mt-2 space-y-1.5">
+                <p className="text-[11px] text-muted">
+                  {selectedFiles.length} file dipilih
+                  {transaction?.hasAttachment && !clearAttachment
+                    ? " · akan menggantikan lampiran lama saat disimpan"
+                    : ""}
+                </p>
+                <ul className="space-y-1.5">
+                  {selectedFiles.map((file, index) => (
+                    <SelectedFileItem
+                      key={`${file.name}-${file.size}-${file.lastModified}`}
+                      file={file}
                       disabled={busy}
-                    >
-                      Hapus
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {transaction?.hasAttachment && !clearAttachment && (
-              <div className="mt-2 flex flex-wrap gap-2">
-                {transaction.attachments.map((attachment) => (
-                  <a
-                    key={attachment.id}
-                    href={transactionService.attachmentUrl(
-                      transaction.id,
-                      attachment.legacy ? undefined : attachment.id,
-                    )}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 rounded-lg bg-light-pink px-3 py-2 text-xs text-primary hover:bg-blush"
-                  >
-                    <Paperclip className="h-3.5 w-3.5" />
-                    <span className="max-w-40 truncate">{attachment.fileName}</span>
-                  </a>
-                ))}
+                      onRemove={() => removeSelectedFile(index)}
+                    />
+                  ))}
+                </ul>
               </div>
             )}
-            {previewSrc && (
-              <a
-                href={previewSrc}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-3 flex items-center gap-3 rounded-xl border border-border-pink bg-light-pink/60 p-2 transition hover:bg-blush/60"
-                aria-label="Buka pratinjau lampiran"
-              >
-                <span className="relative h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-blush">
-                  <Image
-                    src={previewSrc}
-                    alt="Pratinjau lampiran transaksi"
-                    fill
-                    sizes="64px"
-                    unoptimized
-                    className="object-cover"
-                  />
-                </span>
-                <span className="min-w-0 text-xs">
-                  <span className="block font-semibold text-ink">
-                    {previewUrl ? "Pratinjau lampiran baru" : "Pratinjau lampiran tersimpan"}
-                  </span>
-                  <span className="block text-muted">Klik untuk membuka ukuran penuh.</span>
-                </span>
-              </a>
+            {transaction?.hasAttachment && !clearAttachment && selectedFiles.length === 0 && (
+              <div className="mt-2 space-y-1.5">
+                <p className="text-[11px] text-muted">
+                  {transaction.attachments.length} lampiran tersimpan
+                </p>
+                <ul className="space-y-1.5">
+                  {transaction.attachments.map((attachment) => (
+                    <SavedAttachmentItem
+                      key={attachment.id}
+                      transactionId={transaction.id}
+                      attachment={attachment}
+                    />
+                  ))}
+                </ul>
+              </div>
             )}
           </Field>
         </div>
@@ -654,10 +875,10 @@ export function TransactionsView() {
       ) : (
         <Card className="overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[920px] text-sm">
+            <table className="w-full min-w-[980px] text-sm">
               <thead>
                 <tr className="border-b border-border-pink bg-light-pink/70 text-left text-[11px] font-bold uppercase tracking-wide text-muted">
-                  <th className="px-5 py-3">Tanggal</th>
+                  <th className="px-5 py-3">Tanggal / Dibuat</th>
                   <th className="px-5 py-3">Proyek / Katalog</th>
                   <th className="px-5 py-3">Jenis</th>
                   <th className="px-5 py-3">Keterangan</th>
@@ -670,7 +891,10 @@ export function TransactionsView() {
                 {transactions.map((transaction) => (
                   <tr key={transaction.id} className="transition hover:bg-blush/40">
                     <td className="whitespace-nowrap px-5 py-4 text-xs text-muted">
-                      {formatDate(transaction.transactionDate)}
+                      <p>{formatDate(transaction.transactionDate)}</p>
+                      <p className="mt-0.5 text-[10px] text-muted/80">
+                        Dibuat {formatDateTime(transaction.createdAt)}
+                      </p>
                     </td>
                     <td className="px-5 py-4">
                       <p className="font-medium text-ink">{transaction.projectName}</p>
@@ -694,29 +918,14 @@ export function TransactionsView() {
                       {transaction.type === "INCOME" ? "+" : "−"}
                       {formatCurrency(transaction.amount)}
                     </td>
-                    <td className="px-5 py-4 text-center">
+                    <td className="px-5 py-4">
                       {transaction.hasAttachment ? (
-                        <a
-                          href={transactionService.attachmentUrl(
-                            transaction.id,
-                            transaction.attachments[0]?.legacy
-                              ? undefined
-                              : transaction.attachments[0]?.id,
-                          )}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex rounded-lg p-2 text-primary hover:bg-blush"
-                          aria-label={`Lihat ${transaction.attachments.length} lampiran`}
-                        >
-                          <Paperclip className="h-4 w-4" />
-                          {transaction.attachments.length > 1 && (
-                            <span className="text-[10px] font-bold">
-                              {transaction.attachments.length}
-                            </span>
-                          )}
-                        </a>
+                        <AttachmentLinkList
+                          transactionId={transaction.id}
+                          attachments={transaction.attachments}
+                        />
                       ) : (
-                        <span className="text-muted/50">—</span>
+                        <span className="block text-center text-muted/50">—</span>
                       )}
                     </td>
                     <td className="px-5 py-4">
@@ -759,6 +968,9 @@ export function TransactionsView() {
                       {formatDate(transaction.transactionDate)}
                       {transaction.catalogName ? ` · ${transaction.catalogName}` : ""}
                     </p>
+                    <p className="mt-0.5 text-[10px] text-muted/80">
+                      Dibuat {formatDateTime(transaction.createdAt)}
+                    </p>
                   </div>
                   <Badge className={flowTypeStyles[transaction.type]}>
                     {flowTypeLabels[transaction.type]}
@@ -797,6 +1009,18 @@ export function TransactionsView() {
                     </button>
                   </div>
                 </div>
+                {transaction.hasAttachment && (
+                  <div>
+                    <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted">
+                      Lampiran
+                    </p>
+                    <AttachmentLinkList
+                      transactionId={transaction.id}
+                      attachments={transaction.attachments}
+                      compact
+                    />
+                  </div>
+                )}
               </div>
             ))}
           </div>

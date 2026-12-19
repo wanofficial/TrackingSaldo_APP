@@ -31,7 +31,7 @@ import {
   useReportSummary,
 } from "@/hooks/useReports";
 import { useTransactions } from "@/hooks/useTransactions";
-import { formatDate, formatDecimal } from "@/lib/format";
+import { formatDate, formatDateTime, formatDecimal } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { ReportFilters } from "@/types/report";
 
@@ -303,7 +303,7 @@ export function DashboardView() {
                   <table className="w-full min-w-[600px] text-sm">
                     <thead>
                       <tr className="border-b border-border-pink bg-light-pink/70 text-left text-[11px] font-bold uppercase tracking-wide text-muted">
-                        <th className="px-4 py-3">Tanggal</th>
+                        <th className="px-4 py-3">Tanggal / Dibuat</th>
                         <th className="px-4 py-3">Keterangan</th>
                         <th className="px-4 py-3">Jenis</th>
                         <th className="px-4 py-3 text-right">Jumlah</th>
@@ -313,7 +313,10 @@ export function DashboardView() {
                       {recentTransactions.map((transaction) => (
                         <tr key={transaction.id} className="transition hover:bg-blush/40">
                           <td className="whitespace-nowrap px-4 py-3 text-xs text-muted">
-                            {formatDate(transaction.transactionDate)}
+                            <p>{formatDate(transaction.transactionDate)}</p>
+                            <p className="mt-0.5 text-[10px] text-muted/80">
+                              Dibuat {formatDateTime(transaction.createdAt)}
+                            </p>
                           </td>
                           <td className="px-4 py-3">
                             <p className="max-w-[240px] truncate font-medium text-ink">

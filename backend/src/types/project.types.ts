@@ -30,6 +30,7 @@ export interface RecentTransaction {
   type: "INCOME" | "EXPENSE";
   amount: string;
   transactionDate: string;
+  createdAt: string;
   catalogName: string | null;
 }
 

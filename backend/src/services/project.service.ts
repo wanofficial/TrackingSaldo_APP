@@ -174,6 +174,7 @@ export const projectService = {
           type: true,
           amount: true,
           transactionDate: true,
+          createdAt: true,
           catalog: { select: { name: true } },
         },
       }),
@@ -185,6 +186,7 @@ export const projectService = {
       type: item.type,
       amount: item.amount.toFixed(2),
       transactionDate: dateOnly(item.transactionDate)!,
+      createdAt: item.createdAt.toISOString(),
       catalogName: item.catalog?.name ?? null,
     }));
 

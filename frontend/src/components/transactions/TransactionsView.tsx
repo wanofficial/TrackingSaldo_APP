@@ -16,7 +16,7 @@ import {
 import Image from "next/image";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { flowTypeLabels, flowTypeStyles } from "@/constants/transaction";
@@ -316,6 +316,84 @@ function AttachmentLinkList({
         );
       })}
     </ul>
+  );
+}
+
+function DetailItem({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-[10px] font-semibold uppercase tracking-wide text-muted">{label}</dt>
+      <dd className="mt-0.5 break-words text-sm text-ink">{value}</dd>
+    </div>
+  );
+}
+
+function TransactionDetailModal({
+  transaction,
+  onClose,
+  onEdit,
+}: {
+  transaction: TransactionWithNames;
+  onClose: () => void;
+  onEdit: () => void;
+}) {
+  return (
+    <Modal open title="Detail Transaksi" onClose={onClose} className="max-w-xl">
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Badge className={flowTypeStyles[transaction.type]}>
+            {flowTypeLabels[transaction.type]}
+          </Badge>
+          <p
+            className={`text-lg font-bold tabular-nums ${
+              transaction.type === "INCOME" ? "text-income" : "text-expense"
+            }`}
+          >
+            {transaction.type === "INCOME" ? "+" : "−"}
+            {formatCurrency(transaction.amount)}
+          </p>
+        </div>
+
+        <dl className="grid gap-3 rounded-xl bg-light-pink/60 p-3 sm:grid-cols-2">
+          <DetailItem label="Proyek" value={transaction.projectName} />
+          <DetailItem label="Katalog" value={transaction.catalogName ?? "Tanpa katalog"} />
+          <DetailItem label="Tanggal Transaksi" value={formatDate(transaction.transactionDate)} />
+          <DetailItem label="Dibuat" value={formatDateTime(transaction.createdAt)} />
+          <DetailItem label="Terakhir Diubah" value={formatDateTime(transaction.updatedAt)} />
+        </dl>
+
+        <div>
+          <p className="text-[10px] font-semibold uppercase tracking-wide text-muted">
+            Keterangan
+          </p>
+          <p className="mt-1 whitespace-pre-wrap break-words text-sm text-ink">
+            {transaction.description}
+          </p>
+        </div>
+
+        {transaction.hasAttachment && (
+          <div>
+            <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted">
+              Lampiran ({transaction.attachments.length})
+            </p>
+            <AttachmentLinkList
+              transactionId={transaction.id}
+              attachments={transaction.attachments}
+            />
+          </div>
+        )}
+      </div>
+
+      <div className="mt-6 flex justify-end gap-2">
+        <Button variant="outline" onClick={onClose}>
+          Tutup
+        </Button>
+        <Button onClick={onEdit}>
+          <Pencil className="h-4 w-4" />
+          Ubah
+        </Button>
+      </div>
+    </Modal>
   );
 }
 
@@ -657,6 +735,7 @@ export function TransactionsView() {
   const [search, setSearch] = useState("");
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<TransactionWithNames | null>(null);
+  const [viewing, setViewing] = useState<TransactionWithNames | null>(null);
   const [pendingDelete, setPendingDelete] = useState<TransactionWithNames | null>(null);
   const [debouncedSearch, setDebouncedSearch] = useState(search);
 
@@ -932,6 +1011,15 @@ export function TransactionsView() {
                       <div className="flex justify-end gap-1">
                         <button
                           type="button"
+                          onClick={() => setViewing(transaction)}
+                          className="rounded-lg p-2 text-muted transition hover:bg-blush hover:text-primary-deep"
+                          aria-label="Lihat transaksi"
+                          title="Lihat detail"
+                        >
+                          <Eye className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => {
                             setEditing(transaction);
                             setFormOpen(true);
@@ -988,6 +1076,14 @@ export function TransactionsView() {
                   <div className="flex gap-1">
                     <button
                       type="button"
+                      onClick={() => setViewing(transaction)}
+                      className="rounded-lg p-2 text-muted hover:bg-blush"
+                      aria-label="Lihat transaksi"
+                    >
+                      <Eye className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => {
                         setEditing(transaction);
                         setFormOpen(true);
@@ -1041,6 +1137,19 @@ export function TransactionsView() {
           projects={projects}
           initialProjectId={filters.projectId || projects[0]?.id || ""}
           onClose={() => setFormOpen(false)}
+        />
+      )}
+
+      {viewing && (
+        <TransactionDetailModal
+          transaction={viewing}
+          onClose={() => setViewing(null)}
+          onEdit={() => {
+            if (!viewing) return;
+            setEditing(viewing);
+            setViewing(null);
+            setFormOpen(true);
+          }}
         />
       )}
 

@@ -102,7 +102,7 @@ export function Modal({
         aria-modal="true"
         aria-label={title}
         className={cn(
-          "animate-fade-up relative w-full max-w-lg rounded-2xl border border-border-pink bg-white p-6 card-shadow",
+          "animate-fade-up relative max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto overscroll-contain rounded-2xl border border-border-pink bg-white p-6 card-shadow",
           className,
         )}
       >

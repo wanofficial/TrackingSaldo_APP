@@ -18,39 +18,19 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { projectStatusLabels, projectStatusStyles } from "@/constants/project";
-import { useDebounce } from "@/hooks/useDebounce";
-import { useListPage } from "@/hooks/useListPage";
-import {
-  useDeleteProject,
-  useProject,
-  useProjectStatus,
-} from "@/hooks/useProjects";
-import { useTransactions } from "@/hooks/useTransactions";
+import { useDeleteProject, useProject, useProjectStatus } from "@/hooks/useProjects";
 import { formatCurrency, formatDate, formatDateTime } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonClassName } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { EmptyState, ErrorState, LoadingState, TableSkeleton } from "@/components/ui/feedback";
-import { Input } from "@/components/ui/form";
+import { ErrorState, LoadingState } from "@/components/ui/feedback";
 import { ConfirmModal } from "@/components/ui/modal";
 import { PageHeader } from "@/components/ui/page-header";
-import { Pagination } from "@/components/ui/pagination";
 import { StatCard } from "@/components/ui/stat-card";
 
 export function ProjectDetail({ id }: { id: string }) {
   const router = useRouter();
   const query = useProject(id);
-  const [transactionSearch, setTransactionSearch] = useState("");
-  const debouncedSearch = useDebounce(transactionSearch);
-  const { page, setPage, clampTo } = useListPage(`${id}|${debouncedSearch}`);
-  const transactionsQuery = useTransactions({
-    projectId: id,
-    page,
-    limit: 10,
-    search: debouncedSearch || undefined,
-    sortBy: "transactionDate",
-    sortOrder: "desc",
-  });
   const remove = useDeleteProject();
   const [pendingDelete, setPendingDelete] = useState(false);
   const [pendingArchive, setPendingArchive] = useState(false);
@@ -62,9 +42,6 @@ export function ProjectDetail({ id }: { id: string }) {
   }
 
   const project = query.data;
-  const transactions = transactionsQuery.data?.items ?? [];
-  const transactionMeta = transactionsQuery.data?.meta;
-  const transactionPage = clampTo(transactionMeta?.totalPages);
 
   return (
     <>
@@ -182,71 +159,47 @@ export function ProjectDetail({ id }: { id: string }) {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="mb-4 max-w-sm">
-              <Input
-                value={transactionSearch}
-                onChange={(event) => setTransactionSearch(event.target.value)}
-                placeholder="Cari transaksi…"
-                aria-label="Filter transaksi proyek"
-              />
-            </div>
-            {transactionsQuery.isPending ? (
-              <TableSkeleton rows={5} />
-            ) : transactionsQuery.isError ? (
-              <ErrorState
-                message={transactionsQuery.error.message}
-                onRetry={() => transactionsQuery.refetch()}
-              />
-            ) : transactions.length === 0 ? (
-              <EmptyState
-                title="Tidak ada transaksi yang cocok"
-                description={
-                  transactionSearch
-                    ? "Ubah kata pencarian untuk melihat transaksi proyek."
-                    : "Transaksi pemasukan dan pengeluaran akan tampil di sini."
-                }
-              />
+            {project.recentTransactions.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-border-pink bg-light-pink/50 px-4 py-10 text-center">
+                <p className="text-sm font-medium text-ink">Belum ada transaksi</p>
+                <p className="mt-1 text-xs text-muted">
+                  Transaksi pemasukan dan pengeluaran akan tampil di sini.
+                </p>
+              </div>
             ) : (
-              <>
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[520px] text-sm">
-                    <thead>
-                      <tr className="border-b border-border-pink text-left text-[11px] uppercase tracking-wide text-muted">
-                        <th className="py-2">Tanggal</th>
-                        <th className="py-2">Keterangan</th>
-                        <th className="py-2">Katalog</th>
-                        <th className="py-2 text-right">Jumlah</th>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[520px] text-sm">
+                  <thead>
+                    <tr className="border-b border-border-pink text-left text-[11px] uppercase tracking-wide text-muted">
+                      <th className="py-2">Tanggal</th>
+                      <th className="py-2">Keterangan</th>
+                      <th className="py-2">Katalog</th>
+                      <th className="py-2 text-right">Jumlah</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border-pink">
+                    {project.recentTransactions.map((transaction) => (
+                      <tr key={transaction.id}>
+                        <td className="py-3 text-xs text-muted">
+                          {formatDate(transaction.transactionDate)}
+                        </td>
+                        <td className="py-3 font-medium text-ink">{transaction.description}</td>
+                        <td className="py-3 text-xs text-muted">
+                          {transaction.catalogName ?? "Tanpa katalog"}
+                        </td>
+                        <td
+                          className={`py-3 text-right font-semibold tabular-nums ${
+                            transaction.type === "INCOME" ? "text-income" : "text-expense"
+                          }`}
+                        >
+                          {transaction.type === "INCOME" ? "+" : "−"}
+                          {formatCurrency(transaction.amount)}
+                        </td>
                       </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border-pink">
-                      {transactions.map((transaction) => (
-                        <tr key={transaction.id}>
-                          <td className="py-3 text-xs text-muted">
-                            {formatDate(transaction.transactionDate)}
-                          </td>
-                          <td className="py-3 font-medium text-ink">{transaction.description}</td>
-                          <td className="py-3 text-xs text-muted">
-                            {transaction.catalogName ?? "Tanpa katalog"}
-                          </td>
-                          <td
-                            className={`py-3 text-right font-semibold tabular-nums ${
-                              transaction.type === "INCOME" ? "text-income" : "text-expense"
-                            }`}
-                          >
-                            {transaction.type === "INCOME" ? "+" : "−"}
-                            {formatCurrency(transaction.amount)}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <Pagination
-                  page={transactionPage}
-                  totalPages={Math.max(transactionMeta?.totalPages ?? 1, 1)}
-                  onPageChange={setPage}
-                />
-              </>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </CardContent>
         </Card>

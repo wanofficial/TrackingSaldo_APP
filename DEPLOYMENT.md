@@ -15,6 +15,7 @@ The Next.js app now serves both the UI and `/api/*` from one Vercel project. A N
    | `NODE_ENV` | `production` |
    | `COOKIE_SAME_SITE` | `lax` |
    | `ALLOW_ATTACHMENTS` | `true` |
+   | `NEXT_PUBLIC_ALLOW_ATTACHMENTS` | `true` |
    | `MAX_ATTACHMENT_FILES` | `10` |
    | `MAX_ATTACHMENT_MB` | `5` |
    | `APP_TIMEZONE` | `Asia/Jakarta` |
@@ -45,11 +46,9 @@ npm run admin:create -- --email=admin@example.com --password=YOUR_LONG_PASSWORD
 
 ## Transaction attachments
 
-Attachments are enabled by default (`ALLOW_ATTACHMENTS=true`). For durable production storage, create a private Vercel Blob store and connect it to the Vercel project. The connection adds `BLOB_READ_WRITE_TOKEN` for production and preview deployments; when present, new uploads go to private Vercel Blob storage and are downloaded through the authenticated transaction API with binary-safe responses. The form accepts up to 10 JPG, PNG, WEBP, or PDF files, with a 5 MB limit per file.
+Create a private Vercel Blob store and connect it to the Vercel project. The connection adds `BLOB_READ_WRITE_TOKEN` for production and preview deployments. Set `ALLOW_ATTACHMENTS=true` and `NEXT_PUBLIC_ALLOW_ATTACHMENTS=true` in those environments. The form accepts up to 10 JPG, PNG, WEBP, or PDF files, with a 5 MB limit per file.
 
-Without `BLOB_READ_WRITE_TOKEN`, uploads fall back to local filesystem storage under `UPLOAD_DIR` (default `uploads`), which is convenient for local development but not durable on Vercel serverless. Set `ALLOW_ATTACHMENTS=false` to disable upload handling explicitly. The frontend does not require `NEXT_PUBLIC_ALLOW_ATTACHMENTS`.
-
-The attachment table migration is applied with the other Prisma migrations. Existing local attachment paths remain read-only compatibility records.
+The attachment table migration is applied with the other Prisma migrations. New files are stored in private Vercel Blob storage and downloaded through the authenticated transaction API. Existing local attachment paths remain read-only compatibility records.
 
 ## Optional MySQL data copy
 

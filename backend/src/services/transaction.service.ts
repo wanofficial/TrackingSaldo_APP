@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
+import type { GetBlobResult } from "@vercel/blob";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../config/prisma";
-import { uploadDirectory } from "../config/storage";
+import { uploadDirectory } from "../middlewares/upload";
 import { attachmentService, type AttachmentFile, type StoredAttachment } from "./attachment.service";
 import { badRequest, conflict, notFound } from "../utils/errors";
 import { buildTransactionWhere } from "../utils/transaction-filter";
@@ -19,22 +20,6 @@ import type {
 
 const ZERO = new Prisma.Decimal(0);
 const EXPORT_MAX_ROWS = 50_000;
-// Serializes ledger mutations so concurrent requests cannot both pass the
-// balance check before either write becomes visible.
-const LEDGER_LOCK_KEY = 764123901;
-
-type DbClient = Prisma.TransactionClient;
-
-interface BalancePair {
-  income: Prisma.Decimal;
-  expense: Prisma.Decimal;
-  balance: Prisma.Decimal;
-}
-
-interface BalanceSnapshot {
-  global: BalancePair;
-  projects: Map<string, BalancePair>;
-}
 
 type TransactionWithRelations = Prisma.TransactionGetPayload<{
   include: {
@@ -97,84 +82,6 @@ function totalsFrom(groups: Array<{ type: "INCOME" | "EXPENSE"; _sum: { amount: 
   };
 }
 
-function makePair(income = ZERO, expense = ZERO): BalancePair {
-  return { income, expense, balance: income.minus(expense) };
-}
-
-function addGroup(
-  pair: BalancePair,
-  type: "INCOME" | "EXPENSE",
-  amount: Prisma.Decimal | null,
-) {
-  const value = amount ?? ZERO;
-  if (type === "INCOME") pair.income = pair.income.plus(value);
-  else pair.expense = pair.expense.plus(value);
-  pair.balance = pair.income.minus(pair.expense);
-}
-
-async function lockLedger(db: DbClient) {
-  await db.$queryRaw`SELECT pg_advisory_xact_lock(${LEDGER_LOCK_KEY}::bigint)`;
-}
-
-async function balanceSnapshot(
-  db: DbClient,
-  projectIds: string[],
-): Promise<BalanceSnapshot> {
-  const ids = [...new Set(projectIds)];
-  const globalGroups = await db.transaction.groupBy({
-    by: ["type"],
-    _sum: { amount: true },
-  });
-  const global = makePair();
-  for (const group of globalGroups) addGroup(global, group.type, group._sum.amount);
-
-  const projects = new Map<string, BalancePair>(ids.map((id) => [id, makePair()]));
-  if (ids.length > 0) {
-    const projectGroups = await db.transaction.groupBy({
-      by: ["projectId", "type"],
-      where: { projectId: { in: ids } },
-      _sum: { amount: true },
-    });
-    for (const group of projectGroups) {
-      const pair = projects.get(group.projectId);
-      if (pair) addGroup(pair, group.type, group._sum.amount);
-    }
-  }
-
-  return { global, projects };
-}
-
-function assertNotWorse(
-  scope: "PROJECT" | "GLOBAL",
-  before: Prisma.Decimal,
-  after: Prisma.Decimal,
-  details: Record<string, unknown>,
-) {
-  // Existing legacy data may already exceed income. Allow edits that keep the
-  // deficit unchanged or reduce it, but never allow a new/worse negative balance.
-  const floor = before.isNegative() ? before : ZERO;
-  if (after.gte(floor)) return;
-
-  const message =
-    scope === "PROJECT"
-      ? `Total pengeluaran proyek tidak boleh melebihi total pemasukan proyek (saldo proyek: ${after.toFixed(2)}).`
-      : `Total pengeluaran tidak boleh melebihi total pemasukan (saldo total: ${after.toFixed(2)}).`;
-  throw conflict(message, { scope, ...details, balance: after.toFixed(2) });
-}
-
-function enforceBalanceRule(
-  before: BalanceSnapshot,
-  after: BalanceSnapshot,
-  projectIds: string[],
-) {
-  for (const projectId of new Set(projectIds)) {
-    const beforeProject = before.projects.get(projectId) ?? makePair();
-    const afterProject = after.projects.get(projectId) ?? makePair();
-    assertNotWorse("PROJECT", beforeProject.balance, afterProject.balance, { projectId });
-  }
-  assertNotWorse("GLOBAL", before.global.balance, after.global.balance, {});
-}
-
 async function requireContext(
   projectId: string,
   catalogId: string | null,
@@ -204,6 +111,15 @@ async function requireContext(
       throw conflict("Katalog nonaktif tidak dapat digunakan untuk transaksi.");
     }
   }
+
+  // Global business rule: an expense needs at least one income record somewhere.
+  // Amount/balance is intentionally not enforced; deletion is also not blocked.
+  if (mutable && type === "EXPENSE") {
+    const incomeCount = await db.transaction.count({ where: { type: "INCOME" } });
+    if (incomeCount === 0) {
+      throw conflict("Pengeluaran belum dapat dicatat karena belum ada transaksi pemasukan.");
+    }
+  }
 }
 
 async function removeAttachmentFile(storedPath: string | null) {
@@ -216,7 +132,7 @@ async function removeAttachmentFile(storedPath: string | null) {
   }
 }
 
-async function removeStoredAttachments(attachments: Array<{ url: string }>) {
+async function removeStoredAttachments(attachments: StoredAttachment[]) {
   try {
     await attachmentService.remove(attachments.map((attachment) => attachment.url));
   } catch (error) {
@@ -308,7 +224,7 @@ export const transactionService = {
   ): Promise<
     | { filePath: string; fileName: string; legacy: true }
     | {
-        stream: ReadableStream<Uint8Array>;
+        stream: NonNullable<GetBlobResult["stream"]>;
         contentType: string;
         fileName: string;
         legacy: false;
@@ -329,7 +245,9 @@ export const transactionService = {
       const attachment = transaction.attachments[0];
       if (!attachment) throw notFound("Lampiran tidak ditemukan.");
       const result = await attachmentService.get(attachment.url);
-      if (!result) throw notFound("File lampiran tidak ditemukan.");
+      if (!result || result.statusCode !== 200 || !result.stream) {
+        throw notFound("File lampiran tidak ditemukan.");
+      }
       return {
         stream: result.stream,
         contentType: attachment.contentType,
@@ -355,12 +273,10 @@ export const transactionService = {
     let uploaded: StoredAttachment[] = [];
     try {
       uploaded = await attachmentService.upload(files);
-      // Re-check context and balance rule in the same transaction as the write.
+      // Re-check the project/catalog context in the same transaction as the write.
       const transaction = await prisma.$transaction(async (tx) => {
-        await lockLedger(tx);
         await requireContext(input.projectId, input.catalogId ?? null, input.type, true, tx);
-        const before = await balanceSnapshot(tx, [input.projectId]);
-        const created = await tx.transaction.create({
+        return tx.transaction.create({
           data: {
             projectId: input.projectId,
             catalogId: input.catalogId ?? null,
@@ -378,9 +294,6 @@ export const transactionService = {
             attachments: true,
           },
         });
-        const after = await balanceSnapshot(tx, [input.projectId]);
-        enforceBalanceRule(before, after, [input.projectId]);
-        return created;
       });
       return serialize(transaction);
     } catch (error) {
@@ -399,7 +312,6 @@ export const transactionService = {
     try {
       uploaded = await attachmentService.upload(files);
       const { transaction, previousPath, previousUrls } = await prisma.$transaction(async (tx) => {
-        await lockLedger(tx);
         const existing = await tx.transaction.findUnique({
           where: { id },
           include: { attachments: true },
@@ -412,8 +324,6 @@ export const transactionService = {
           input.catalogId !== undefined ? input.catalogId : existing.catalogId;
         const type = input.type ?? existing.type;
         await requireContext(projectId, catalogId, type, true, tx);
-        const affectedProjects = [existing.projectId, projectId];
-        const before = await balanceSnapshot(tx, affectedProjects);
         const replaceAttachments = uploaded.length > 0 || clearAttachment;
 
         const updated = await tx.transaction.update({
@@ -443,8 +353,6 @@ export const transactionService = {
             attachments: true,
           },
         });
-        const after = await balanceSnapshot(tx, affectedProjects);
-        enforceBalanceRule(before, after, affectedProjects);
         return {
           transaction: updated,
           previousPath: existing.attachmentPath,
@@ -453,7 +361,14 @@ export const transactionService = {
       });
 
       if (uploaded.length || clearAttachment) {
-        await removeStoredAttachments(previousUrls.map((url) => ({ url })));
+        await removeStoredAttachments(
+          previousUrls.map((url) => ({
+            url,
+            fileName: "",
+            contentType: "",
+            size: 0,
+          })),
+        );
         await removeAttachmentFile(previousPath);
       }
       return serialize(transaction);
@@ -464,28 +379,27 @@ export const transactionService = {
   },
 
   async deleteTransaction(id: string): Promise<{ id: string }> {
-    const transaction = await prisma.$transaction(async (tx) => {
-      await lockLedger(tx);
-      const existing = await tx.transaction.findUnique({
-        where: { id },
-        include: {
-          project: { select: { status: true } },
-          attachments: true,
-        },
-      });
-      if (!existing) throw notFound("Transaksi tidak ditemukan.");
-      if (existing.project.status === "ARCHIVED") {
-        throw conflict("Transaksi pada proyek arsip tidak dapat dihapus.");
-      }
-
-      const before = await balanceSnapshot(tx, [existing.projectId]);
-      await tx.transaction.delete({ where: { id } });
-      const after = await balanceSnapshot(tx, [existing.projectId]);
-      enforceBalanceRule(before, after, [existing.projectId]);
-      return existing;
+    const transaction = await prisma.transaction.findUnique({
+      where: { id },
+      include: {
+        project: { select: { status: true } },
+        attachments: true,
+      },
     });
+    if (!transaction) throw notFound("Transaksi tidak ditemukan.");
+    if (transaction.project.status === "ARCHIVED") {
+      throw conflict("Transaksi pada proyek arsip tidak dapat dihapus.");
+    }
 
-    await removeStoredAttachments(transaction.attachments);
+    await prisma.transaction.delete({ where: { id } });
+    await removeStoredAttachments(
+      transaction.attachments.map((attachment) => ({
+        url: attachment.url,
+        fileName: attachment.fileName,
+        contentType: attachment.contentType,
+        size: attachment.size,
+      })),
+    );
     await removeAttachmentFile(transaction.attachmentPath);
     return { id };
   },

@@ -6,7 +6,6 @@ import {
   CircleDollarSign,
   FileClock,
   RotateCcw,
-  Search,
 } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
@@ -19,14 +18,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button, buttonClassName } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState, ErrorState, LoadingState, TableSkeleton } from "@/components/ui/feedback";
-import { Input, Select } from "@/components/ui/form";
+import { Select } from "@/components/ui/form";
 import { PageHeader } from "@/components/ui/page-header";
-import { Pagination } from "@/components/ui/pagination";
 import { StatCard } from "@/components/ui/stat-card";
 import { flowTypeLabels, flowTypeStyles } from "@/constants/transaction";
 import { useTodayIso } from "@/hooks/useClientTime";
-import { useDebounce } from "@/hooks/useDebounce";
-import { useListPage } from "@/hooks/useListPage";
 import { useProjects } from "@/hooks/useProjects";
 import {
   useCatalogReport,
@@ -70,8 +66,6 @@ function DashboardPanel({
 export function DashboardView() {
   const [period, setPeriod] = useState<Period>("year");
   const [projectFilter, setProjectFilter] = useState("");
-  const [recentSearch, setRecentSearch] = useState("");
-  const debouncedRecentSearch = useDebounce(recentSearch);
   const today = useTodayIso();
 
   const bounds = useMemo(() => {
@@ -101,14 +95,9 @@ export function DashboardView() {
   const monthly = useMonthlyReport(filters, enabled);
   const catalog = useCatalogReport(filters, enabled);
   const projectReport = useProjectReport(filters, enabled);
-  const recentFilterKey = `${projectFilter}|${period}|${bounds?.from ?? ""}|${bounds?.to ?? ""}|${debouncedRecentSearch}`;
-  const { page: recentPage, setPage: setRecentPage, clampTo: clampRecentPage } =
-    useListPage(recentFilterKey);
   const recent = useTransactions(
     {
-      page: recentPage,
-      limit: 10,
-      search: debouncedRecentSearch || undefined,
+      limit: 5,
       sortBy: "transactionDate",
       sortOrder: "desc",
       projectId: filters.projectId,
@@ -121,7 +110,6 @@ export function DashboardView() {
   const reset = () => {
     setPeriod("year");
     setProjectFilter("");
-    setRecentSearch("");
   };
 
   const refetchAll = () => {
@@ -145,7 +133,6 @@ export function DashboardView() {
   const catalogs = catalog.data ?? [];
   const projectRows = projectReport.data ?? [];
   const recentTransactions = recent.data?.items ?? [];
-  const currentRecentPage = clampRecentPage(recent.data?.meta.totalPages);
 
   return (
     <>
@@ -295,32 +282,16 @@ export function DashboardView() {
             <DashboardPanel
               className="lg:col-span-2"
               title="Transaksi Terbaru"
-              description="Transaksi yang sesuai filter proyek, periode, dan pencarian."
+              description="Lima transaksi terakhir sesuai filter proyek dan periode."
             >
-              <div className="mb-3 max-w-sm">
-                <div className="relative">
-                  <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-                  <Input
-                    value={recentSearch}
-                    onChange={(event) => setRecentSearch(event.target.value)}
-                    placeholder="Filter transaksi…"
-                    className="pl-9"
-                    aria-label="Filter transaksi terbaru"
-                  />
-                </div>
-              </div>
               {recent.isError ? (
                 <ErrorState message={recent.error.message} onRetry={() => recent.refetch()} />
               ) : recent.isPending ? (
                 <TableSkeleton rows={5} />
               ) : recentTransactions.length === 0 ? (
                 <EmptyState
-                  title="Tidak ada transaksi yang cocok"
-                  description={
-                    recentSearch
-                      ? "Ubah kata pencarian untuk melihat transaksi terbaru."
-                      : "Transaksi yang dicatat akan tampil di sini."
-                  }
+                  title="Belum ada transaksi terbaru"
+                  description="Transaksi yang dicatat akan tampil di sini."
                   action={
                     <Link href="/transactions" className={buttonClassName({ size: "sm" })}>
                       Tambah Transaksi
@@ -328,56 +299,49 @@ export function DashboardView() {
                   }
                 />
               ) : (
-                <div className="space-y-3">
-                  <div className="overflow-x-auto">
-                    <table className="w-full min-w-[600px] text-sm">
-                      <thead>
-                        <tr className="border-b border-border-pink bg-light-pink/70 text-left text-[11px] font-bold uppercase tracking-wide text-muted">
-                          <th className="px-4 py-3">Tanggal</th>
-                          <th className="px-4 py-3">Keterangan</th>
-                          <th className="px-4 py-3">Jenis</th>
-                          <th className="px-4 py-3 text-right">Jumlah</th>
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[600px] text-sm">
+                    <thead>
+                      <tr className="border-b border-border-pink bg-light-pink/70 text-left text-[11px] font-bold uppercase tracking-wide text-muted">
+                        <th className="px-4 py-3">Tanggal</th>
+                        <th className="px-4 py-3">Keterangan</th>
+                        <th className="px-4 py-3">Jenis</th>
+                        <th className="px-4 py-3 text-right">Jumlah</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border-pink">
+                      {recentTransactions.map((transaction) => (
+                        <tr key={transaction.id} className="transition hover:bg-blush/40">
+                          <td className="whitespace-nowrap px-4 py-3 text-xs text-muted">
+                            {formatDate(transaction.transactionDate)}
+                          </td>
+                          <td className="px-4 py-3">
+                            <p className="max-w-[240px] truncate font-medium text-ink">
+                              {transaction.description}
+                            </p>
+                            <p className="mt-0.5 text-[11px] text-muted">
+                              {transaction.projectName}
+                              {transaction.catalogName ? ` · ${transaction.catalogName}` : ""}
+                            </p>
+                          </td>
+                          <td className="px-4 py-3">
+                            <Badge className={flowTypeStyles[transaction.type]}>
+                              {flowTypeLabels[transaction.type]}
+                            </Badge>
+                          </td>
+                          <td
+                            className={cn(
+                              "whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums",
+                              transaction.type === "INCOME" ? "text-income" : "text-expense",
+                            )}
+                          >
+                            {transaction.type === "INCOME" ? "+" : "−"}
+                            {rupiah(transaction.amount)}
+                          </td>
                         </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border-pink">
-                        {recentTransactions.map((transaction) => (
-                          <tr key={transaction.id} className="transition hover:bg-blush/40">
-                            <td className="whitespace-nowrap px-4 py-3 text-xs text-muted">
-                              {formatDate(transaction.transactionDate)}
-                            </td>
-                            <td className="px-4 py-3">
-                              <p className="max-w-[240px] truncate font-medium text-ink">
-                                {transaction.description}
-                              </p>
-                              <p className="mt-0.5 text-[11px] text-muted">
-                                {transaction.projectName}
-                                {transaction.catalogName ? ` · ${transaction.catalogName}` : ""}
-                              </p>
-                            </td>
-                            <td className="px-4 py-3">
-                              <Badge className={flowTypeStyles[transaction.type]}>
-                                {flowTypeLabels[transaction.type]}
-                              </Badge>
-                            </td>
-                            <td
-                              className={cn(
-                                "whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums",
-                                transaction.type === "INCOME" ? "text-income" : "text-expense",
-                              )}
-                            >
-                              {transaction.type === "INCOME" ? "+" : "−"}
-                              {rupiah(transaction.amount)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  <Pagination
-                    page={currentRecentPage}
-                    totalPages={Math.max(recent.data?.meta.totalPages ?? 1, 1)}
-                    onPageChange={setRecentPage}
-                  />
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               )}
             </DashboardPanel>

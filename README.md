@@ -79,13 +79,13 @@ npx prisma migrate status
 
 ## Environment variables
 
-`frontend/.env.local` is gitignored and supplies `DATABASE_URL` and `JWT_SECRET` to the Next.js API route. The Vercel project must use `frontend/` as its Root Directory and set the same values in Vercel project settings. Optional `BLOB_READ_WRITE_TOKEN` enables private Vercel Blob attachment storage; without it, local filesystem fallback is used. The one-time migration script separately requires `MYSQL_SOURCE_URL` and `POSTGRES_TARGET_URL` in local `backend/.env`. Never put database credentials in Git or chat.
+`frontend/.env.local` is gitignored and supplies `DATABASE_URL` and `JWT_SECRET` to the Next.js API route. The Vercel project must use `frontend/` as its Root Directory and set the same values in Vercel project settings. The one-time migration script separately requires `MYSQL_SOURCE_URL` and `POSTGRES_TARGET_URL` in local `backend/.env`. Never put database credentials in Git or chat.
 
 ## Financial rules
 
 - `amount DECIMAL(18,2)`; money is transported as decimal strings and summed with Prisma/SQL aggregates or `decimal.js` — never JavaScript floats as source of truth.
 - No stored balance columns; every summary is recalculated from transactions.
-- Global and per-project guard: total `EXPENSE` may never exceed total `INCOME`, both across the whole app and within each project. The rule is enforced on create, update, delete, type changes, and project moves; violations return 409 with a clear message. Existing legacy deficits may remain or improve but can never worsen. Ledger mutations take a PostgreSQL transaction advisory lock so concurrent requests cannot bypass the check.
+- Global guard: an `EXPENSE` can only be created or updated after at least one `INCOME` transaction exists anywhere in the app. The amount is not checked against the available balance, and deleting transactions is never blocked by this rule.
 - Date-only values are `DATE` / `YYYY-MM-DD` strings, displayed as `dd MMM yyyy` in `Asia/Jakarta`; currency format is `Rp 1.000.000` (`id-ID`).
 
 ## Phase 2 status (completed)
@@ -110,7 +110,7 @@ Verification: backend `typecheck`, frontend `build`, `npm run smoke:catalogs` (2
 
 Backend endpoints under `/api/transactions`: `GET /` (project/catalog/type/date-range/search filters, sorting, pagination), `POST /`, `GET /:id`, `PUT /:id`, `DELETE /:id`, `GET /:id/attachment`. The list `meta` carries income/expense/balance totals computed over the **full filtered set** with Prisma `groupBy` on `Decimal`, not just the current page. Amounts are validated decimal strings (max 2 fraction digits, > 0). **The catalog is optional** (`catalogId` may be omitted, `null`, or an empty multipart field); when supplied, project/catalog/type consistency is checked in the service and enforced by the composite FK. Archived projects and inactive catalogs reject new/updated transactions; archived projects also reject transaction deletion. Catalog-less transactions still count toward summaries and appear as “Tanpa katalog” rows in the by-catalog report.
 
-Attachments are enabled by default (`ALLOW_ATTACHMENTS=true`; set `false` to disable upload handling). Up to 10 files per transaction, 5 MB each, JPG/PNG/WEBP/PDF only. When `BLOB_READ_WRITE_TOKEN` is configured, files are stored in private Vercel Blob storage; otherwise a local fallback stores them under `UPLOAD_DIR` (default `backend/uploads`, or `frontend/uploads` when hosted by the frontend; both are gitignored). Downloads stream through authenticated `/api/transactions/:id/attachments/:attachmentId` (and legacy `:id/attachment`) with byte-exact binary responses through the Next API host, and files are replaced or removed with the transaction. The frontend always exposes the picker and does not need `NEXT_PUBLIC_ALLOW_ATTACHMENTS`.
+Attachments are behind `ALLOW_ATTACHMENTS` (default `false`). When enabled: 5 MB limit, JPG/PNG/WEBP/PDF only, stored under `backend/uploads/`, downloaded through a path-validated endpoint, and removed with the transaction. Frontend reads `NEXT_PUBLIC_ALLOW_ATTACHMENTS` to show or disable the upload field.
 
 Frontend: `/transactions` with summary cards, project → type → catalog cascading filters, date range, search, sorting, pagination, pink modal form (React Hook Form + Zod), delete confirmation, and mobile cards. `?projectId=` from the project detail page preselects the project; Next 16 `useSearchParams` usage is wrapped in `Suspense`.
 
@@ -130,15 +130,15 @@ Verification: backend `typecheck`/`build`, `npm run smoke:reports` (18 requests 
 
 Dashboard at `/dashboard` (and `/` now redirects there) shows real data from the Phase 4/5 endpoints; no backend or schema changes were needed. Period selector (`year`, last 6 months, all data) and optional project filter are translated into the existing `ReportFilters`.
 
-Recharts components live in `frontend/src/components/charts/`: monthly income/expense area chart, income-vs-expense donut, and top-5 catalogs bar chart. Decimal strings are converted to numbers only at the rendering boundary; tooltips use `decimal.js` formatting. Recent transactions come from `/api/transactions` with server-side project/date/search filtering and pagination. Loading skeletons, empty states, error retry, responsive grids, and pink tooltips follow the shared design system.
+Recharts components live in `frontend/src/components/charts/`: monthly income/expense area chart, income-vs-expense donut, and top-5 catalogs bar chart. Decimal strings are converted to numbers only at the rendering boundary; tooltips use `decimal.js` formatting. Recent transactions come from `/api/transactions?limit=5`. Loading skeletons, empty states, error retry, responsive grids, and pink tooltips follow the shared design system.
 
-Verification: frontend `build`, runtime `/dashboard` → 200, root path contains the Next 16 `NEXT_REDIRECT;replace;/dashboard;307` payload, and API checks confirmed decimal totals `15000.25`/`4000.00`, 2 monthly buckets, and the paginated recent transactions query. Test data was removed.
+Verification: frontend `build`, runtime `/dashboard` → 200, root path contains the Next 16 `NEXT_REDIRECT;replace;/dashboard;307` payload, and API checks confirmed decimal totals `15000.25`/`4000.00`, 2 monthly buckets, and the 5-item recent list query. Test data was removed.
 
 ## Phase 7 status (completed)
 
 `GET /api/reports/export` streams an `.xlsx` workbook and `GET /api/reports/export/pdf` streams a PDF, both using the same validated `ReportFilters` and the same report logic as the API. The Excel workbook has five sheets: `Ringkasan` (filter metadata + totals), `Bulanan`, `Per Katalog`, `Per Proyek`, and `Transaksi` (filtered row-level detail, signed amounts so `SUM` yields the balance, plus a total row). The PDF mirrors the same sections with repeated table headers on page breaks, wrapped long text, page numbers, and a sign-off for Septiana Sukma Dewi. Transaction rows are capped at 50,000 in both formats, and the cap is noted in the output. Decimal strings remain the source of truth; numeric Excel cells are produced only at write time with `#,##0.00` formatting.
 
-Frontend `/reports` has project, type, and date filters that apply both to the on-screen report and to the **Export Excel** and **Export PDF** buttons. The UI states the active export scope, downloads the blob with the server-provided filename, shows loading/success/error toasts, and disables exports for an invalid date range. Per-catalog breakdown rows (table and both export formats) include the source project code and name.
+Frontend `/reports` has **Export Excel** and **Export PDF** buttons that download the blob with the server-provided filename, show loading/success/error toasts, and are disabled for an invalid date range.
 
 Verification: backend `typecheck`/`build`, `npm run smoke:export` (downloads both files; checks the five Excel sheets, totals `150000.50`/`20000.00`/`130000.50`, zero-month bucket, signed transaction total, total row, PDF content type, and `%PDF` signature), frontend `build`, and runtime export responses 200 with the correct content types. Test data was removed.
 
@@ -161,18 +161,18 @@ Verification: backend `typecheck`/`build`, `npm run smoke:auth` (public health 2
 
 ## Phase 9 status (completed)
 
-Backend tests use Vitest (`npm test`): unit tests cover `buildTransactionWhere`, Zod schemas (including the optional catalog field), P2002 error serialization, and the local attachment storage fallback (byte-exact upload/download/removal); the Supertest suite covers public health, protected 401s, generic auth failures, secure cookie login, full CRUD + decimal totals, invalid filters, XLSX/PDF export, global and per-project expense limits (including legacy deficits and project moves), project-scoped exports with catalog source project, logout invalidation, duplicate keys, merged date validation, archived-project rules, zero-filled monthly buckets, deterministic pagination, export filter validation, optional-catalog create/update/clear, and multipart/attachment clearing. Tests run against a separate `tracking_saldo_test` database (`npm run db:test` prepares it), leaving development data untouched.
+Backend tests use Vitest (`npm test`): unit tests cover `buildTransactionWhere`, Zod schemas (including the optional catalog field), and P2002 error serialization; the Supertest suite covers public health, protected 401s, generic auth failures, secure cookie login, full CRUD + decimal totals, invalid filters, XLSX/PDF export, logout invalidation, duplicate keys, merged date validation, archived-project rules, zero-filled monthly buckets, deterministic pagination, export filter validation, optional-catalog create/update/clear, and multipart/attachment clearing. Tests run against a separate `tracking_saldo_test` database (`npm run db:test` prepares it), leaving development data untouched. 30 tests pass.
 
 Production preparation is documented in `DEPLOYMENT.md`: one Next.js Vercel project hosts the UI and API route, using PostgreSQL and an optional guarded MySQL data copy. The browser calls same-origin `/api/*`.
 
-Verification: backend test suite (`npm test`), `typecheck`, `build`, `db:verify` (nullable catalog accepted, cross-project/wrong-type still rejected); frontend `build`, `lint`; runtime `/login`, `/dashboard`, `/reports`, `/projects`, `/transactions` → 200; API health → 200. No credentials are stored in the repository.
+Verification: backend `npm test` (30 passed), `typecheck`, `build`, `db:verify` (nullable catalog accepted, cross-project/wrong-type still rejected); frontend `build`, `lint`; runtime `/login`, `/dashboard`, `/reports`, `/projects`, `/transactions` → 200; API health → 200. No credentials are stored in the repository.
 
 ## Roadmap
 
 1. ✅ Project initialization, database, schema, migration, verified constraints
 2. ✅ Project management API + UI (CRUD, search, status filter, sort, pagination, archive, per-project financial summary)
 3. ✅ Project-specific catalog management (CRUD, type/status filter, search, sort, pagination, per-catalog totals, archive read-only, history protection)
-4. ✅ Transactions with dynamic catalog filtering, pagination, attachments (local fallback or Vercel Blob)
+4. ✅ Transactions with dynamic catalog filtering, pagination, attachments (feature-flagged)
 5. ✅ Decimal-safe financial aggregation and report filters
 6. ✅ Dashboard with real data and Recharts
 7. ✅ Reports and filtered Excel export
@@ -182,5 +182,5 @@ Verification: backend test suite (`npm test`), `typecheck`, `build`, `db:verify`
 ## Known items to resolve before production
 
 - `npm audit` reports advisories in Prisma 6 CLI dependencies and ExcelJS/uuid that require major upgrades (Prisma 7 / ExcelJS 3). Address deliberately in Phase 9 with compatibility testing rather than forcing a breaking change now.
-- Attachments default to local filesystem storage for development. On Vercel serverless, local files are ephemeral; connect a private Vercel Blob store (`BLOB_READ_WRITE_TOKEN`) for durable production attachments, or set `ALLOW_ATTACHMENTS=false` to disable uploads explicitly. The Next API route encodes responses as binary-safe base64 so downloads (attachments, PDF, XLSX) stay intact.
+- Attachments use local storage in development only. Production upload requires object storage; otherwise `ALLOW_ATTACHMENTS=false` and the feature is documented as unavailable.
 - A PostgreSQL provider/database and production secrets must be configured before production login or data operations can work.

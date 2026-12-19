@@ -111,7 +111,7 @@ export const reportService = {
 
   async byCatalog(filters: ReportFilters): Promise<CatalogReportRow[]> {
     const groups = await prisma.transaction.groupBy({
-      by: ["catalogId", "projectId", "type"],
+      by: ["catalogId", "type"],
       where: buildTransactionWhere(filters),
       _sum: { amount: true },
       _count: { _all: true },
@@ -127,29 +127,19 @@ export const reportService = {
           select: { id: true, name: true, type: true },
         })
       : [];
-    const projects = await prisma.project.findMany({
-      where: { id: { in: [...new Set(groups.map((group) => group.projectId))] } },
-      select: { id: true, code: true, name: true },
-    });
     const byId = new Map(catalogs.map((catalog) => [catalog.id, catalog]));
-    const projectById = new Map(projects.map((project) => [project.id, project]));
 
     return groups
       .flatMap((group) => {
         const totalAmount = (group._sum.amount ?? ZERO).toFixed(2);
         const transactionCount = group._count._all;
-        const project = projectById.get(group.projectId);
-        if (!project) return [];
         // Catalog-less transactions still belong in the breakdown, split by flow type.
         if (!group.catalogId) {
           return [
             {
-              catalogId: `tanpa-katalog-${group.projectId}-${group.type}`,
+              catalogId: `tanpa-katalog-${group.type}`,
               name: "Tanpa katalog",
               type: group.type,
-              projectId: project.id,
-              projectCode: project.code,
-              projectName: project.name,
               totalAmount,
               transactionCount,
             },
@@ -162,9 +152,6 @@ export const reportService = {
             catalogId: catalog.id,
             name: catalog.name,
             type: catalog.type,
-            projectId: project.id,
-            projectCode: project.code,
-            projectName: project.name,
             totalAmount,
             transactionCount,
           },

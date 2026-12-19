@@ -1,8 +1,6 @@
 import bcrypt from "bcryptjs";
-import ExcelJS from "exceljs";
 import request from "supertest";
-import type { Response as SuperAgentResponse } from "superagent";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { prisma } from "../src/config/prisma";
 
@@ -13,25 +11,10 @@ let cookie = "";
 
 async function cleanDatabase() {
   await prisma.session.deleteMany();
-  await cleanLedgerData();
-  await prisma.admin.deleteMany();
-}
-
-// Keep the admin session across tests, but isolate ledger/project data so
-// balance-rule tests do not depend on totals left by earlier tests.
-async function cleanLedgerData() {
   await prisma.transaction.deleteMany();
   await prisma.catalog.deleteMany();
   await prisma.project.deleteMany();
-}
-
-function parseBinary(
-  res: SuperAgentResponse,
-  callback: (error: Error | null, body: Buffer) => void,
-) {
-  const chunks: Buffer[] = [];
-  res.on("data", (chunk: Buffer | string) => chunks.push(Buffer.from(chunk)));
-  res.on("end", () => callback(null, Buffer.concat(chunks)));
+  await prisma.admin.deleteMany();
 }
 
 beforeAll(async () => {
@@ -39,10 +22,6 @@ beforeAll(async () => {
   await prisma.admin.create({
     data: { email, passwordHash: await bcrypt.hash(password, 4) },
   });
-});
-
-beforeEach(async () => {
-  await cleanLedgerData();
 });
 
 afterAll(async () => {
@@ -82,7 +61,7 @@ describe("API integration", () => {
     expect(me.body.data).toEqual({ id: expect.any(String), email });
   });
 
-  it("blocks expenses that exceed income for the project or the global total", async () => {
+  it("requires at least one income before creating or editing an expense", async () => {
     const project = await request(app)
       .post("/api/projects")
       .set("Cookie", cookie)
@@ -102,7 +81,24 @@ describe("API integration", () => {
         description: "Pengeluaran tanpa pemasukan",
       });
     expect(blockedCreate.status).toBe(409);
-    expect(blockedCreate.body.error.message).toContain("tidak boleh melebihi");
+    expect(blockedCreate.body.error.message).toContain("belum ada transaksi pemasukan");
+
+    // Seed a legacy expense directly so the update path can be checked too.
+    const legacy = await prisma.transaction.create({
+      data: {
+        projectId,
+        catalogId: null,
+        type: "EXPENSE",
+        transactionDate: new Date("2026-01-02T00:00:00Z"),
+        amount: "15.00",
+        description: "Pengeluaran lama",
+      },
+    });
+    const blockedUpdate = await request(app)
+      .put(`/api/transactions/${legacy.id}`)
+      .set("Cookie", cookie)
+      .send({ description: "Dicoba diubah" });
+    expect(blockedUpdate.status).toBe(409);
 
     const income = await request(app)
       .post("/api/transactions")
@@ -116,174 +112,12 @@ describe("API integration", () => {
         description: "Pemasukan pertama",
       });
     expect(income.status).toBe(201);
-    const incomeId = income.body.data.id as string;
 
-    const expense = await request(app)
-      .post("/api/transactions")
+    const allowedUpdate = await request(app)
+      .put(`/api/transactions/${legacy.id}`)
       .set("Cookie", cookie)
-      .send({
-        projectId,
-        catalogId: null,
-        type: "EXPENSE",
-        transactionDate: "2026-01-04",
-        amount: "60.00",
-        description: "Pengeluaran dalam batas",
-      });
-    expect(expense.status).toBe(201);
-    const expenseId = expense.body.data.id as string;
-
-    const overProject = await request(app)
-      .post("/api/transactions")
-      .set("Cookie", cookie)
-      .send({
-        projectId,
-        catalogId: null,
-        type: "EXPENSE",
-        transactionDate: "2026-01-05",
-        amount: "50.00",
-        description: "Pengeluaran melebihi pemasukan",
-      });
-    expect(overProject.status).toBe(409);
-    expect(overProject.body.error.message).toContain("proyek");
-
-    const overUpdate = await request(app)
-      .put(`/api/transactions/${expenseId}`)
-      .set("Cookie", cookie)
-      .send({ amount: "120.00" });
-    expect(overUpdate.status).toBe(409);
-
-    const blockedIncomeUpdate = await request(app)
-      .put(`/api/transactions/${incomeId}`)
-      .set("Cookie", cookie)
-      .send({ amount: "50.00" });
-    expect(blockedIncomeUpdate.status).toBe(409);
-
-    const blockedIncomeDelete = await request(app)
-      .delete(`/api/transactions/${incomeId}`)
-      .set("Cookie", cookie);
-    expect(blockedIncomeDelete.status).toBe(409);
-
-    const reduceExpense = await request(app)
-      .put(`/api/transactions/${expenseId}`)
-      .set("Cookie", cookie)
-      .send({ amount: "40.00" });
-    expect(reduceExpense.status).toBe(200);
-
-    // Deleting an expense always improves the balance.
-    const deleteExpense = await request(app)
-      .delete(`/api/transactions/${expenseId}`)
-      .set("Cookie", cookie);
-    expect(deleteExpense.status).toBe(200);
-
-    const otherProject = await request(app)
-      .post("/api/projects")
-      .set("Cookie", cookie)
-      .send({ code: "INCOME-FIRST-B", name: "Aturan Proyek Lain" });
-    expect(otherProject.status).toBe(201);
-    const otherProjectId = otherProject.body.data.id as string;
-    const otherIncome = await request(app)
-      .post("/api/transactions")
-      .set("Cookie", cookie)
-      .send({
-        projectId: otherProjectId,
-        catalogId: null,
-        type: "INCOME",
-        transactionDate: "2026-01-01",
-        amount: "500.00",
-        description: "Pemasukan proyek lain",
-      });
-    expect(otherIncome.status).toBe(201);
-
-    // Another project's large income cannot cover this project's expense.
-    const crossProject = await request(app)
-      .post("/api/transactions")
-      .set("Cookie", cookie)
-      .send({
-        projectId,
-        catalogId: null,
-        type: "EXPENSE",
-        transactionDate: "2026-01-06",
-        amount: "101.00",
-        description: "Tidak boleh memakai saldo proyek lain",
-      });
-    expect(crossProject.status).toBe(409);
-
-    // Moving an expense into a project without enough income is rejected.
-    const otherExpense = await request(app)
-      .post("/api/transactions")
-      .set("Cookie", cookie)
-      .send({
-        projectId: otherProjectId,
-        catalogId: null,
-        type: "EXPENSE",
-        transactionDate: "2026-01-02",
-        amount: "150.00",
-        description: "Pengeluaran proyek lain",
-      });
-    expect(otherExpense.status).toBe(201);
-    const moveExpense = await request(app)
-      .put(`/api/transactions/${otherExpense.body.data.id}`)
-      .set("Cookie", cookie)
-      .send({ projectId });
-    expect(moveExpense.status).toBe(409);
-  });
-
-  it("also enforces the global total rule when legacy project deficits exist", async () => {
-    const legacyProject = await request(app)
-      .post("/api/projects")
-      .set("Cookie", cookie)
-      .send({ code: "GLOBAL-LEGACY", name: "Proyek Legacy" });
-    const goodProject = await request(app)
-      .post("/api/projects")
-      .set("Cookie", cookie)
-      .send({ code: "GLOBAL-GOOD", name: "Proyek Sehat" });
-    const legacyProjectId = legacyProject.body.data.id as string;
-    const goodProjectId = goodProject.body.data.id as string;
-
-    const legacyIncome = await request(app)
-      .post("/api/transactions")
-      .set("Cookie", cookie)
-      .send({
-        projectId: legacyProjectId,
-        catalogId: null,
-        type: "INCOME",
-        transactionDate: "2026-02-01",
-        amount: "100.00",
-        description: "Pemasukan legacy",
-      });
-    const goodIncome = await request(app)
-      .post("/api/transactions")
-      .set("Cookie", cookie)
-      .send({
-        projectId: goodProjectId,
-        catalogId: null,
-        type: "INCOME",
-        transactionDate: "2026-02-01",
-        amount: "200.00",
-        description: "Pemasukan sehat",
-      });
-    expect(legacyIncome.status).toBe(201);
-    expect(goodIncome.status).toBe(201);
-
-    // Simulate legacy data that already violates the per-project rule.
-    await prisma.transaction.create({
-      data: {
-        projectId: legacyProjectId,
-        type: "EXPENSE",
-        transactionDate: new Date("2026-02-02T00:00:00Z"),
-        amount: "150.00",
-        description: "Defisit legacy",
-      },
-    });
-
-    // Keep the healthy project non-negative per project while pushing the
-    // overall total below zero: the global guard must reject it.
-    const blockedGlobal = await request(app)
-      .put(`/api/transactions/${goodIncome.body.data.id}`)
-      .set("Cookie", cookie)
-      .send({ amount: "1.00" });
-    expect(blockedGlobal.status).toBe(409);
-    expect(blockedGlobal.body.error.message).toContain("saldo total");
+      .send({ description: "Dicoba diubah setelah ada pemasukan" });
+    expect(allowedUpdate.status).toBe(200);
   });
 
   it("runs the full ledger flow with decimal-safe totals", async () => {
@@ -361,175 +195,6 @@ describe("API integration", () => {
     expect(pdfResponse.headers["content-type"]).toContain("application/pdf");
     expect(Buffer.isBuffer(pdfResponse.body)).toBe(true);
     expect(pdfResponse.body.subarray(0, 4).toString()).toBe("%PDF");
-  });
-
-  it("scopes exports to the selected project and keeps catalog source project", async () => {
-    const projectA = await request(app)
-      .post("/api/projects")
-      .set("Cookie", cookie)
-      .send({ code: "EXPORT-SCOPE-A", name: "Proyek Ekspor A" });
-    const projectB = await request(app)
-      .post("/api/projects")
-      .set("Cookie", cookie)
-      .send({ code: "EXPORT-SCOPE-B", name: "Proyek Ekspor B" });
-    expect(projectA.status).toBe(201);
-    expect(projectB.status).toBe(201);
-    const projectAId = projectA.body.data.id as string;
-    const projectBId = projectB.body.data.id as string;
-
-    const incomeA = await request(app)
-      .post(`/api/projects/${projectAId}/catalogs`)
-      .set("Cookie", cookie)
-      .send({ name: "Katalog A", type: "INCOME" });
-    const expenseA = await request(app)
-      .post(`/api/projects/${projectAId}/catalogs`)
-      .set("Cookie", cookie)
-      .send({ name: "Pengeluaran A", type: "EXPENSE" });
-    const incomeB = await request(app)
-      .post(`/api/projects/${projectBId}/catalogs`)
-      .set("Cookie", cookie)
-      .send({ name: "Katalog B", type: "INCOME" });
-    expect(incomeA.status).toBe(201);
-    expect(expenseA.status).toBe(201);
-    expect(incomeB.status).toBe(201);
-
-    const entries = [
-      {
-        projectId: projectAId,
-        catalogId: incomeA.body.data.id,
-        type: "INCOME",
-        transactionDate: "2026-04-01",
-        amount: "100.50",
-        description: "Pemasukan katalog A",
-      },
-      {
-        projectId: projectAId,
-        catalogId: null,
-        type: "INCOME",
-        transactionDate: "2026-04-02",
-        amount: "40.00",
-        description: "Pemasukan tanpa katalog A",
-      },
-      {
-        projectId: projectAId,
-        catalogId: expenseA.body.data.id,
-        type: "EXPENSE",
-        transactionDate: "2026-04-03",
-        amount: "20.25",
-        description: "Pengeluaran katalog A",
-      },
-      {
-        projectId: projectBId,
-        catalogId: incomeB.body.data.id,
-        type: "INCOME",
-        transactionDate: "2026-04-04",
-        amount: "999.99",
-        description: "Pemasukan proyek B",
-      },
-    ] as const;
-    for (const entry of entries) {
-      const created = await request(app)
-        .post("/api/transactions")
-        .set("Cookie", cookie)
-        .send(entry);
-      expect(created.status).toBe(201);
-    }
-
-    const byCatalog = await request(app)
-      .get(`/api/reports/by-catalog?projectId=${projectAId}`)
-      .set("Cookie", cookie);
-    expect(byCatalog.status).toBe(200);
-    expect(byCatalog.body.data).toHaveLength(3);
-    for (const row of byCatalog.body.data) {
-      expect(row.projectId).toBe(projectAId);
-      expect(row.projectCode).toBe("EXPORT-SCOPE-A");
-      expect(row.projectName).toBe("Proyek Ekspor A");
-    }
-    expect(byCatalog.body.data).toContainEqual(
-      expect.objectContaining({
-        name: "Tanpa katalog",
-        projectCode: "EXPORT-SCOPE-A",
-        projectName: "Proyek Ekspor A",
-      }),
-    );
-
-    const exportResponse = await request(app)
-      .get(`/api/reports/export?projectId=${projectAId}`)
-      .set("Cookie", cookie)
-      .buffer(true)
-      .parse(parseBinary);
-    expect(exportResponse.status).toBe(200);
-    const workbook = new ExcelJS.Workbook();
-    // ExcelJS ships an old global Buffer declaration that conflicts with @types/node.
-    await workbook.xlsx.load(exportResponse.body as never);
-
-    const summarySheet = workbook.getWorksheet("Ringkasan");
-    const summaryValues = new Map<string, unknown>();
-    summarySheet?.eachRow((row) => {
-      const label = row.getCell(1).value;
-      if (typeof label === "string") summaryValues.set(label, row.getCell(2).value);
-    });
-    expect(summaryValues.get("Proyek")).toBe("Proyek Ekspor A (EXPORT-SCOPE-A)");
-    expect(summaryValues.get("Total Pemasukan")).toBe(140.5);
-    expect(summaryValues.get("Total Pengeluaran")).toBe(20.25);
-    expect(summaryValues.get("Saldo")).toBe(120.25);
-    expect(summaryValues.get("Jumlah Transaksi")).toBe(3);
-    expect(JSON.stringify([...summaryValues.values()])).not.toContain("Proyek Ekspor B");
-
-    const catalogSheet = workbook.getWorksheet("Per Katalog");
-    const catalogRows: Array<{
-      name: string;
-      projectCode: string;
-      projectName: string;
-      total: number;
-    }> = [];
-    catalogSheet?.eachRow((row, rowNumber) => {
-      if (rowNumber === 1) return;
-      catalogRows.push({
-        name: String(row.getCell(1).value),
-        projectCode: String(row.getCell(3).value),
-        projectName: String(row.getCell(4).value),
-        total: Number(row.getCell(5).value),
-      });
-    });
-    expect(catalogRows).toHaveLength(3);
-    expect(
-      catalogRows.every(
-        (row) =>
-          row.projectCode === "EXPORT-SCOPE-A" && row.projectName === "Proyek Ekspor A",
-      ),
-    ).toBe(true);
-    expect(catalogRows).toContainEqual(
-      expect.objectContaining({
-        name: "Tanpa katalog",
-        projectCode: "EXPORT-SCOPE-A",
-        projectName: "Proyek Ekspor A",
-        total: 40,
-      }),
-    );
-    expect(catalogRows.map((row) => row.name)).not.toContain("Katalog B");
-
-    const projectSheet = workbook.getWorksheet("Per Proyek");
-    expect(projectSheet?.rowCount).toBe(2);
-    expect(projectSheet?.getCell("A2").value).toBe("EXPORT-SCOPE-A");
-
-    const transactionSheet = workbook.getWorksheet("Transaksi");
-    const transactionProjects = new Set<string>();
-    transactionSheet?.eachRow((row, rowNumber) => {
-      if (rowNumber === 1) return;
-      const projectName = String(row.getCell(2).value ?? "");
-      if (projectName) transactionProjects.add(projectName);
-    });
-    expect([...transactionProjects]).toEqual(["Proyek Ekspor A"]);
-
-    const pdfResponse = await request(app)
-      .get(`/api/reports/export/pdf?projectId=${projectAId}`)
-      .set("Cookie", cookie)
-      .buffer(true)
-      .parse(parseBinary);
-    expect(pdfResponse.status).toBe(200);
-    expect(pdfResponse.headers["content-type"]).toContain("application/pdf");
-    expect((pdfResponse.body as Buffer).subarray(0, 4).toString()).toBe("%PDF");
   });
 
   it("records transactions without a catalog and can clear a catalog later", async () => {

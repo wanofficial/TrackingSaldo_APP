@@ -2,7 +2,6 @@ import path from "node:path";
 import type { RequestHandler } from "express";
 import multer from "multer";
 import { env } from "../config/env";
-import { uploadDirectory } from "../config/storage";
 import { AppError } from "../utils/errors";
 
 const allowedMimeTypes = new Set([
@@ -13,7 +12,7 @@ const allowedMimeTypes = new Set([
 ]);
 const allowedExtensions = new Set([".jpg", ".jpeg", ".png", ".webp", ".pdf"]);
 
-export { uploadDirectory };
+export const uploadDirectory = path.resolve(env.UPLOAD_DIR);
 
 const multerUpload = multer({
   storage: multer.memoryStorage(),
@@ -32,9 +31,9 @@ const multerUpload = multer({
 });
 
 /**
- * Attachment storage is enabled by default (`ALLOW_ATTACHMENTS=true`). When it
- * is explicitly disabled, multipart fields are still parsed so the request
- * contract does not change; any file part is rejected.
+ * Attachment storage is feature-flagged (disabled by default for local/dev safety),
+ * but multipart fields must be parsed in both modes so the request contract does
+ * not change with the flag. With the flag off, any file part is rejected.
  */
 export const uploadAttachment: RequestHandler = env.ALLOW_ATTACHMENTS
   ? multerUpload.array("attachments", env.MAX_ATTACHMENT_FILES)

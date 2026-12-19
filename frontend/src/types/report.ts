@@ -15,9 +15,6 @@ export interface CatalogReportRow {
   catalogId: string;
   name: string;
   type: FlowType;
-  projectId: string;
-  projectCode: string;
-  projectName: string;
   totalAmount: string;
   transactionCount: number;
 }

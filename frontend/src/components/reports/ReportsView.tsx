@@ -7,14 +7,12 @@ import {
   Download,
   ReceiptText,
   RotateCcw,
-  Search,
 } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
 import { flowTypeLabels, flowTypeStyles } from "@/constants/transaction";
-import { useClientTable } from "@/hooks/useClientTable";
 import { useProjects } from "@/hooks/useProjects";
 import {
   useCatalogReport,
@@ -31,7 +29,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/ui/feedback";
 import { Input, Select } from "@/components/ui/form";
 import { PageHeader } from "@/components/ui/page-header";
-import { Pagination } from "@/components/ui/pagination";
 import { StatCard } from "@/components/ui/stat-card";
 import type { FlowType } from "@/types/catalog";
 import type { ReportFilters } from "@/types/report";
@@ -65,9 +62,6 @@ export function ReportsView() {
   const [type, setType] = useState<FlowType | "">("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [monthlySearch, setMonthlySearch] = useState("");
-  const [catalogSearch, setCatalogSearch] = useState("");
-  const [projectSearch, setProjectSearch] = useState("");
   const [exporting, setExporting] = useState<"excel" | "pdf" | null>(null);
 
   const invalidRange = Boolean(from && to && to < from);
@@ -128,29 +122,9 @@ export function ReportsView() {
     ? "—"
     : (totals?.transactionCount ?? 0).toLocaleString("id-ID");
   const projects = projectsQuery.data?.items ?? [];
-  const selectedProject = projects.find((item) => item.id === projectId);
   const months = monthly.data ?? [];
   const catalogs = catalog.data ?? [];
   const projectsReport = project.data ?? [];
-  const reportFilterKey = `${projectId}|${type}|${from}|${to}`;
-  const monthlyTable = useClientTable(
-    months,
-    monthlySearch,
-    (row) => row.month,
-    reportFilterKey,
-  );
-  const catalogTable = useClientTable(
-    catalogs,
-    catalogSearch,
-    (row) => `${row.name} ${row.type} ${row.projectCode} ${row.projectName}`,
-    reportFilterKey,
-  );
-  const projectTable = useClientTable(
-    projectsReport,
-    projectSearch,
-    (row) => `${row.code} ${row.name}`,
-    reportFilterKey,
-  );
 
   return (
     <>
@@ -169,14 +143,6 @@ export function ReportsView() {
       />
 
       <Card className="mb-5 p-4">
-        <div className="mb-3">
-          <p className="text-xs font-bold uppercase tracking-wide text-muted">
-            Filter laporan &amp; export
-          </p>
-          <p className="mt-0.5 text-sm text-ink">
-            Filter proyek, jenis, dan tanggal berlaku untuk tabel laporan sekaligus file Excel/PDF.
-          </p>
-        </div>
         <div className="grid gap-3 md:grid-cols-[minmax(180px,1fr)_160px_170px_170px_auto] md:items-end">
           <Select
             value={projectId}
@@ -241,16 +207,6 @@ export function ReportsView() {
             </Button>
           </div>
         </div>
-        <p className="mt-3 text-[11px] text-muted">
-          File export akan berisi:{" "}
-          <span className="font-semibold text-ink">
-            {selectedProject
-              ? `${selectedProject.name} (${selectedProject.code})`
-              : "Semua proyek"}
-          </span>
-          {type ? ` · ${flowTypeLabels[type]}` : " · Semua jenis"}
-          {from || to ? ` · ${from || "awal"} s/d ${to || "akhir"}` : " · Semua tanggal"}
-        </p>
       </Card>
 
       {invalidRange && (
@@ -316,65 +272,39 @@ export function ReportsView() {
                   description="Tambahkan transaksi atau ubah filter untuk melihat ringkasan per bulan."
                 />
               ) : (
-                <div className="space-y-3">
-                  <div className="relative max-w-sm">
-                    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-                    <Input
-                      value={monthlySearch}
-                      onChange={(event) => setMonthlySearch(event.target.value)}
-                      placeholder="Filter bulan…"
-                      className="pl-9"
-                      aria-label="Filter ringkasan bulanan"
-                    />
-                  </div>
-                  {monthlyTable.filteredItems.length === 0 ? (
-                    <EmptyState
-                      title="Tidak ada bulan yang cocok"
-                      description="Ubah kata pencarian untuk melihat data bulanan."
-                    />
-                  ) : (
-                    <>
-                      <div className="overflow-x-auto">
-                        <table className="w-full min-w-[640px] text-sm">
-                          <thead>
-                            <tr className="border-b border-border-pink bg-light-pink/70 text-left text-[11px] font-bold uppercase tracking-wide text-muted">
-                              <th className="px-4 py-3">Bulan</th>
-                              <th className="px-4 py-3 text-right">Pemasukan</th>
-                              <th className="px-4 py-3 text-right">Pengeluaran</th>
-                              <th className="px-4 py-3 text-right">Saldo</th>
-                              <th className="px-4 py-3 text-right">Transaksi</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-border-pink">
-                            {monthlyTable.pageItems.map((point) => (
-                              <tr key={point.month} className="transition hover:bg-blush/40">
-                                <td className="whitespace-nowrap px-4 py-3 font-semibold capitalize text-ink">
-                                  {formatMonth(point.month)}
-                                </td>
-                                <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-income">
-                                  {rupiah(point.totalIncome)}
-                                </td>
-                                <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-expense">
-                                  {rupiah(point.totalExpense)}
-                                </td>
-                                <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-ink">
-                                  {rupiah(point.balance)}
-                                </td>
-                                <td className="px-4 py-3 text-right tabular-nums text-muted">
-                                  {point.transactionCount.toLocaleString("id-ID")}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                      <Pagination
-                        page={monthlyTable.page}
-                        totalPages={monthlyTable.totalPages}
-                        onPageChange={monthlyTable.setPage}
-                      />
-                    </>
-                  )}
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[640px] text-sm">
+                    <thead>
+                      <tr className="border-b border-border-pink bg-light-pink/70 text-left text-[11px] font-bold uppercase tracking-wide text-muted">
+                        <th className="px-4 py-3">Bulan</th>
+                        <th className="px-4 py-3 text-right">Pemasukan</th>
+                        <th className="px-4 py-3 text-right">Pengeluaran</th>
+                        <th className="px-4 py-3 text-right">Saldo</th>
+                        <th className="px-4 py-3 text-right">Transaksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border-pink">
+                      {months.map((point) => (
+                        <tr key={point.month} className="transition hover:bg-blush/40">
+                          <td className="whitespace-nowrap px-4 py-3 font-semibold capitalize text-ink">
+                            {formatMonth(point.month)}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-income">
+                            {rupiah(point.totalIncome)}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-expense">
+                            {rupiah(point.totalExpense)}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-ink">
+                            {rupiah(point.balance)}
+                          </td>
+                          <td className="px-4 py-3 text-right tabular-nums text-muted">
+                            {point.transactionCount.toLocaleString("id-ID")}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               )}
             </ReportPanel>
@@ -393,68 +323,37 @@ export function ReportsView() {
                   description="Katalog muncul setelah transaksi pada proyek dan rentang waktu tertentu dicatat."
                 />
               ) : (
-                <div className="space-y-3">
-                  <div className="relative max-w-sm">
-                    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-                    <Input
-                      value={catalogSearch}
-                      onChange={(event) => setCatalogSearch(event.target.value)}
-                      placeholder="Filter katalog atau proyek…"
-                      className="pl-9"
-                      aria-label="Filter breakdown katalog"
-                    />
-                  </div>
-                  {catalogTable.filteredItems.length === 0 ? (
-                    <EmptyState
-                      title="Tidak ada katalog yang cocok"
-                      description="Ubah kata pencarian untuk melihat breakdown katalog."
-                    />
-                  ) : (
-                    <>
-                      <div className="overflow-x-auto">
-                        <table className="w-full min-w-[760px] text-sm">
-                          <thead>
-                            <tr className="border-b border-border-pink bg-light-pink/70 text-left text-[11px] font-bold uppercase tracking-wide text-muted">
-                              <th className="px-4 py-3">Katalog</th>
-                              <th className="px-4 py-3">Sumber Proyek</th>
-                              <th className="px-4 py-3">Jenis</th>
-                              <th className="px-4 py-3 text-right">Transaksi</th>
-                              <th className="px-4 py-3 text-right">Total</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-border-pink">
-                            {catalogTable.pageItems.map((row) => (
-                              <tr key={row.catalogId} className="transition hover:bg-blush/40">
-                                <td className="px-4 py-3">
-                                  <p className="font-semibold text-ink">{row.name}</p>
-                                </td>
-                                <td className="px-4 py-3">
-                                  <p className="font-medium text-ink">{row.projectName}</p>
-                                  <p className="mt-0.5 text-[11px] text-muted">{row.projectCode}</p>
-                                </td>
-                                <td className="px-4 py-3">
-                                  <Badge className={flowTypeStyles[row.type]}>
-                                    {flowTypeLabels[row.type]}
-                                  </Badge>
-                                </td>
-                                <td className="px-4 py-3 text-right tabular-nums text-muted">
-                                  {row.transactionCount.toLocaleString("id-ID")}
-                                </td>
-                                <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-ink">
-                                  {rupiah(row.totalAmount)}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                      <Pagination
-                        page={catalogTable.page}
-                        totalPages={catalogTable.totalPages}
-                        onPageChange={catalogTable.setPage}
-                      />
-                    </>
-                  )}
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[600px] text-sm">
+                    <thead>
+                      <tr className="border-b border-border-pink bg-light-pink/70 text-left text-[11px] font-bold uppercase tracking-wide text-muted">
+                        <th className="px-4 py-3">Katalog</th>
+                        <th className="px-4 py-3">Jenis</th>
+                        <th className="px-4 py-3 text-right">Transaksi</th>
+                        <th className="px-4 py-3 text-right">Total</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border-pink">
+                      {catalogs.map((row) => (
+                        <tr key={row.catalogId} className="transition hover:bg-blush/40">
+                          <td className="px-4 py-3">
+                            <p className="font-semibold text-ink">{row.name}</p>
+                          </td>
+                          <td className="px-4 py-3">
+                            <Badge className={flowTypeStyles[row.type]}>
+                              {flowTypeLabels[row.type]}
+                            </Badge>
+                          </td>
+                          <td className="px-4 py-3 text-right tabular-nums text-muted">
+                            {row.transactionCount.toLocaleString("id-ID")}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-ink">
+                            {rupiah(row.totalAmount)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               )}
             </ReportPanel>
@@ -473,66 +372,40 @@ export function ReportsView() {
                   description="Ubah filter atau catat transaksi untuk melihat perbandingan antar proyek."
                 />
               ) : (
-                <div className="space-y-3">
-                  <div className="relative max-w-sm">
-                    <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
-                    <Input
-                      value={projectSearch}
-                      onChange={(event) => setProjectSearch(event.target.value)}
-                      placeholder="Filter proyek…"
-                      className="pl-9"
-                      aria-label="Filter breakdown proyek"
-                    />
-                  </div>
-                  {projectTable.filteredItems.length === 0 ? (
-                    <EmptyState
-                      title="Tidak ada proyek yang cocok"
-                      description="Ubah kata pencarian untuk melihat breakdown proyek."
-                    />
-                  ) : (
-                    <>
-                      <div className="overflow-x-auto">
-                        <table className="w-full min-w-[720px] text-sm">
-                          <thead>
-                            <tr className="border-b border-border-pink bg-light-pink/70 text-left text-[11px] font-bold uppercase tracking-wide text-muted">
-                              <th className="px-4 py-3">Proyek</th>
-                              <th className="px-4 py-3 text-right">Pemasukan</th>
-                              <th className="px-4 py-3 text-right">Pengeluaran</th>
-                              <th className="px-4 py-3 text-right">Saldo</th>
-                              <th className="px-4 py-3 text-right">Transaksi</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-border-pink">
-                            {projectTable.pageItems.map((row) => (
-                              <tr key={row.projectId} className="transition hover:bg-blush/40">
-                                <td className="px-4 py-3">
-                                  <p className="font-semibold text-ink">{row.name}</p>
-                                  <p className="mt-0.5 text-[11px] font-medium text-muted">{row.code}</p>
-                                </td>
-                                <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-income">
-                                  {rupiah(row.totalIncome)}
-                                </td>
-                                <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-expense">
-                                  {rupiah(row.totalExpense)}
-                                </td>
-                                <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-ink">
-                                  {rupiah(row.balance)}
-                                </td>
-                                <td className="px-4 py-3 text-right tabular-nums text-muted">
-                                  {row.transactionCount.toLocaleString("id-ID")}
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                      <Pagination
-                        page={projectTable.page}
-                        totalPages={projectTable.totalPages}
-                        onPageChange={projectTable.setPage}
-                      />
-                    </>
-                  )}
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[720px] text-sm">
+                    <thead>
+                      <tr className="border-b border-border-pink bg-light-pink/70 text-left text-[11px] font-bold uppercase tracking-wide text-muted">
+                        <th className="px-4 py-3">Proyek</th>
+                        <th className="px-4 py-3 text-right">Pemasukan</th>
+                        <th className="px-4 py-3 text-right">Pengeluaran</th>
+                        <th className="px-4 py-3 text-right">Saldo</th>
+                        <th className="px-4 py-3 text-right">Transaksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border-pink">
+                      {projectsReport.map((row) => (
+                        <tr key={row.projectId} className="transition hover:bg-blush/40">
+                          <td className="px-4 py-3">
+                            <p className="font-semibold text-ink">{row.name}</p>
+                            <p className="mt-0.5 text-[11px] font-medium text-muted">{row.code}</p>
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-income">
+                            {rupiah(row.totalIncome)}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-expense">
+                            {rupiah(row.totalExpense)}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-ink">
+                            {rupiah(row.balance)}
+                          </td>
+                          <td className="px-4 py-3 text-right tabular-nums text-muted">
+                            {row.transactionCount.toLocaleString("id-ID")}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               )}
             </ReportPanel>

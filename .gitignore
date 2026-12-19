@@ -20,7 +20,6 @@ backend/generated/
 
 # Local attachments (development only)
 backend/uploads/
-frontend/uploads/
 
 # Logs and OS files
 *.log

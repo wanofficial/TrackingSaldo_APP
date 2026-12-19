@@ -13,9 +13,6 @@ export interface CatalogReportRow {
   catalogId: string;
   name: string;
   type: "INCOME" | "EXPENSE";
-  projectId: string;
-  projectCode: string;
-  projectName: string;
   totalAmount: string;
   transactionCount: number;
 }

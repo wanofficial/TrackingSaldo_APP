@@ -3,9 +3,10 @@ import { createApp } from "../../../../../backend/src/app";
 
 const expressHandler = serverless(createApp(), {
   provider: "aws",
-  // Base64-encode every response so Next.js receives arbitrary binary files
-  // (attachments, PDF, Excel) byte-for-byte, not just the export content types.
-  binary: true,
+  binary: [
+    "application/pdf",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ],
 });
 
 type LambdaResponse = {
@@ -50,14 +51,9 @@ async function dispatch(request: Request): Promise<Response> {
   }
   for (const cookie of result.cookies ?? []) headers.append("set-cookie", cookie);
 
-  const nullBodyStatus =
-    result.statusCode === 204 || result.statusCode === 205 || result.statusCode === 304;
-  const responseBody =
-    nullBodyStatus || !result.body
-      ? null
-      : result.isBase64Encoded
-        ? Uint8Array.from(Buffer.from(result.body, "base64"))
-        : result.body;
+  const responseBody = result.isBase64Encoded
+    ? Uint8Array.from(Buffer.from(result.body ?? "", "base64"))
+    : result.body ?? null;
 
   return new Response(responseBody, {
     status: result.statusCode,

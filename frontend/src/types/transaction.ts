@@ -12,7 +12,11 @@ export interface TransactionAttachment {
 export interface Transaction {
   id: string;
   projectId: string;
+  saldoId: string;
+  saldoCode: string;
+  saldoName: string;
   catalogId: string | null;
+  transferGroupId: string | null;
   type: FlowType;
   transactionDate: string;
   amount: string;
@@ -44,6 +48,19 @@ export interface TransactionInput {
   description: string;
   /** Set on update to remove all stored attachments without uploading new ones. */
   clearAttachment?: true;
+}
+
+export interface TransferTransactionInput {
+  fromProjectId: string;
+  toProjectId: string;
+  transactionDate: string;
+  amount: string;
+  description?: string;
+}
+
+export interface TransferTransactionsResult {
+  expense: TransactionWithNames;
+  income: TransactionWithNames;
 }
 
 export interface TransactionListParams {

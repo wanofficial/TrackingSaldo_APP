@@ -1,6 +1,6 @@
 import "dotenv/config";
+import { Prisma, PrismaClient as PostgresPrismaClient } from "@prisma/client";
 import { PrismaClient as LegacyPrismaClient } from "../generated/mysql-client/index.js";
-import { PrismaClient as PostgresPrismaClient } from "@prisma/client";
 
 const sourceUrl = process.env.MYSQL_SOURCE_URL;
 const targetUrl = process.env.POSTGRES_TARGET_URL;
@@ -37,6 +37,7 @@ try {
       target.transaction.count(),
       target.admin.count(),
       target.session.count(),
+      target.saldo.count(),
     ]),
   ]);
 
@@ -50,7 +51,7 @@ try {
 
   if (targetCounts.some((count) => count !== 0)) {
     throw new Error(
-      "PostgreSQL target must be empty (including sessions); no data has been written.",
+      "PostgreSQL target must be empty (including sessions and saldo); no data has been written.",
     );
   }
 
@@ -68,8 +69,21 @@ try {
     console.log("Dry run complete. Target is empty; rerun with --apply to copy these rows.");
   } else {
     const copiedCounts = await target.$transaction(async (tx) => {
+      // Projects now live under a fund; legacy MySQL has no saldo table.
+      let saldoId = null;
       if (projects.length) {
-        await tx.project.createMany({ data: projects });
+        saldoId = crypto.randomUUID();
+        await tx.saldo.create({
+          data: {
+            id: saldoId,
+            code: "SALDO-UTAMA",
+            name: "Saldo Utama",
+            description: "Dibuat otomatis saat migrasi data MySQL",
+          },
+        });
+        await tx.project.createMany({
+          data: projects.map((project) => ({ ...project, saldoId })),
+        });
       }
       if (catalogs.length) {
         await tx.catalog.createMany({ data: catalogs });
@@ -87,6 +101,20 @@ try {
       }
       if (admins.length) {
         await tx.admin.createMany({ data: admins });
+      }
+      if (saldoId) {
+        const [income, expense] = await Promise.all([
+          tx.transaction.aggregate({ where: { type: "INCOME" }, _sum: { amount: true } }),
+          tx.transaction.aggregate({ where: { type: "EXPENSE" }, _sum: { amount: true } }),
+        ]);
+        await tx.saldo.update({
+          where: { id: saldoId },
+          data: {
+            balance: (income._sum.amount ?? new Prisma.Decimal(0)).minus(
+              expense._sum.amount ?? new Prisma.Decimal(0),
+            ),
+          },
+        });
       }
 
       const actualCounts = {

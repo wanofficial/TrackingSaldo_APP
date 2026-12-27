@@ -58,7 +58,7 @@ The audio proxy forwards range requests so seeking works and streams the respons
 
 ## Optional MySQL data copy
 
-The existing MySQL database is not modified. The migration script copies projects, catalogs, transactions, and admin password hashes to an empty PostgreSQL target, omits sessions, and defaults to dry-run.
+The existing MySQL database is not modified. The migration script copies projects, catalogs, transactions, and admin password hashes to an empty PostgreSQL target, omits sessions, groups the copied projects under a generated `SALDO-UTAMA` fund whose balance is seeded from the copied ledger, and defaults to dry-run.
 
 1. Set `MYSQL_SOURCE_URL` and `POSTGRES_TARGET_URL` in the ignored local `backend/.env`.
 2. Review row counts without writing:

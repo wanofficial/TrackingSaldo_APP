@@ -1,6 +1,7 @@
 import "dotenv/config";
 import ExcelJS from "exceljs";
 import { prisma } from "./prisma-client.mjs";
+import { captureSaldoState, restoreSaldoState } from "./smoke-saldo.mjs";
 import { smokeHeaders } from "./smoke-headers.mjs";
 
 const base = process.env.SMOKE_BASE_URL ?? "http://localhost:4000/api";
@@ -31,6 +32,7 @@ function findValue(sheet, label) {
 }
 
 const created = { projects: [], catalogs: [], transactions: [] };
+const saldoState = await captureSaldoState();
 
 try {
   const project = await jsonRequest("POST", "/projects", {
@@ -167,5 +169,6 @@ try {
   if (created.projects.length) {
     await prisma.project.deleteMany({ where: { id: { in: created.projects } } });
   }
+  await restoreSaldoState(saldoState);
   await prisma.$disconnect();
 }

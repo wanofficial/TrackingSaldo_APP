@@ -5,7 +5,7 @@ import { ArrowLeft, Save } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
-import { useForm } from "react-hook-form";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { projectStatusLabels, projectStatusOptions } from "@/constants/project";
 import {
@@ -14,6 +14,8 @@ import {
   useProjectStatus,
   useUpdateProject,
 } from "@/hooks/useProjects";
+import { useSaldos } from "@/hooks/useSaldos";
+import { formatCurrency } from "@/lib/format";
 import { Button, buttonClassName } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/feedback";
@@ -21,9 +23,10 @@ import { Field, Input, Select, Textarea } from "@/components/ui/form";
 import { PageHeader } from "@/components/ui/page-header";
 import { projectFormSchema, type ProjectFormValues } from "@/validators/project";
 
-export function ProjectForm({ id }: { id?: string }) {
+export function ProjectForm({ id, defaultSaldoId }: { id?: string; defaultSaldoId?: string }) {
   const router = useRouter();
   const query = useProject(id);
+  const saldosQuery = useSaldos({ limit: 100, sortBy: "name", sortOrder: "asc" });
   const create = useCreateProject();
   const update = useUpdateProject(id ?? "");
   const statusMutation = useProjectStatus(id ?? "");
@@ -32,10 +35,13 @@ export function ProjectForm({ id }: { id?: string }) {
     register,
     handleSubmit,
     reset,
+    control,
+    setValue,
     formState: { errors, isSubmitting, isDirty },
   } = useForm<ProjectFormValues>({
     resolver: zodResolver(projectFormSchema),
     defaultValues: {
+      saldoId: defaultSaldoId ?? "",
       code: "",
       name: "",
       description: "",
@@ -45,10 +51,14 @@ export function ProjectForm({ id }: { id?: string }) {
     },
   });
 
+  const selectedSaldoId = useWatch({ control, name: "saldoId" });
+  const saldoLocked = Boolean(id && (query.data?.summary.transactionCount ?? 0) > 0);
+
   useEffect(() => {
     // Do not discard unsaved edits when an unrelated mutation refetches the project.
     if (!query.data || isDirty) return;
     reset({
+      saldoId: query.data.saldoId,
       code: query.data.code,
       name: query.data.name,
       description: query.data.description ?? "",
@@ -57,6 +67,18 @@ export function ProjectForm({ id }: { id?: string }) {
       status: query.data.status,
     });
   }, [query.data, reset, isDirty]);
+
+  useEffect(() => {
+    // Preselect the fund from the URL (or the first one) once the list
+    // arrives. Controlled select keeps showing it even though options load
+    // asynchronously; edit forms get their value from the reset effect above.
+    if (id) return;
+    const available = saldosQuery.data?.items;
+    if (!available || available.length === 0) return;
+    if (available.some((saldo) => saldo.id === selectedSaldoId)) return;
+    const next = available.find((saldo) => saldo.id === defaultSaldoId)?.id ?? available[0]?.id;
+    if (next) setValue("saldoId", next);
+  }, [id, selectedSaldoId, saldosQuery.data, defaultSaldoId, setValue]);
 
   if (id && query.isPending) return <LoadingState label="Memuat proyek…" />;
   if (id && query.isError) {
@@ -91,6 +113,7 @@ export function ProjectForm({ id }: { id?: string }) {
 
   const submit = handleSubmit(async (values) => {
     const payload = {
+      saldoId: values.saldoId,
       code: values.code,
       name: values.name,
       description: values.description?.trim() || null,
@@ -114,7 +137,7 @@ export function ProjectForm({ id }: { id?: string }) {
       <PageHeader
         eyebrow="Financial Management"
         title={id ? "Ubah Proyek" : "Tambah Proyek"}
-        description="Kode proyek harus unik. Setiap proyek akan memiliki katalog pemasukan dan pengeluaran tersendiri."
+        description="Kode proyek harus unik. Setiap proyek berada di bawah satu saldo dan memiliki katalog pemasukan dan pengeluaran tersendiri."
         actions={
           <Link
             href="/projects"
@@ -132,6 +155,41 @@ export function ProjectForm({ id }: { id?: string }) {
             <CardTitle>Informasi proyek</CardTitle>
           </CardHeader>
           <CardContent className="space-y-5">
+            <Field
+              label="Saldo Induk"
+              required
+              error={errors.saldoId?.message}
+              hint={
+                saldoLocked
+                  ? "Proyek sudah memiliki transaksi, jadi saldo tidak dapat dipindahkan."
+                  : "Proyek dikelompokkan sebagai katalog di bawah saldo ini."
+              }
+            >
+              <Controller
+                control={control}
+                name="saldoId"
+                render={({ field }) => (
+                  <Select {...field} disabled={busy || saldoLocked}>
+                    <option value="">Pilih saldo…</option>
+                    {(saldosQuery.data?.items ?? []).map((saldo) => (
+                      <option key={saldo.id} value={saldo.id}>
+                        {saldo.name} ({saldo.code}) — {formatCurrency(saldo.balance)}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              />
+            </Field>
+            {saldosQuery.data && saldosQuery.data.items.length === 0 && (
+              <p className="text-xs text-muted">
+                Belum ada saldo.{" "}
+                <Link href="/saldos" className="font-semibold text-primary hover:text-primary-deep">
+                  Buat saldo terlebih dahulu
+                </Link>
+                .
+              </p>
+            )}
+
             <div className="grid gap-5 sm:grid-cols-2">
               <Field label="Kode Proyek" required error={errors.code?.message} hint="Contoh: PROJEK-001">
                 <Input

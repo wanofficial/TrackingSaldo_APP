@@ -2,11 +2,15 @@ import type { Request, Response } from "express";
 import { sendSuccess } from "../utils/api-response";
 import { exportService } from "../services/export.service";
 import { reportService } from "../services/report.service";
-import type { ReportFilters } from "../validators/report.validator";
+import type { FundFlowFilters, ReportFilters } from "../validators/report.validator";
 
 export const reportController = {
   async summary(_req: Request, res: Response) {
     sendSuccess(res, await reportService.summary(res.locals.query as ReportFilters));
+  },
+
+  async fundFlow(_req: Request, res: Response) {
+    sendSuccess(res, await reportService.fundFlow(res.locals.query as FundFlowFilters));
   },
 
   async monthly(_req: Request, res: Response) {

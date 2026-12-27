@@ -30,6 +30,7 @@ interface ReportData {
   catalogs: CatalogReportRow[];
   projects: ProjectReportRow[];
   transactions: TransactionWithNames[];
+  saldo: { code: string; name: string } | null;
   project: { code: string; name: string } | null;
   catalog: { name: string; projectId: string } | null;
   capped: boolean;
@@ -98,7 +99,7 @@ function fileStamp(): string {
 
 async function loadReportData(filters: ReportFilters): Promise<ReportData> {
   assertReportLookupFilters(filters);
-  const [totals, monthly, catalogs, projects, transactions, project, catalog] =
+  const [totals, monthly, catalogs, projects, transactions, saldo, project, catalog] =
     await Promise.all([
       reportService.summary(filters),
       reportService.monthly(filters),
@@ -111,6 +112,12 @@ async function loadReportData(filters: ReportFilters): Promise<ReportData> {
         sortBy: "transactionDate",
         sortOrder: "desc",
       }),
+      filters.saldoId
+        ? prisma.saldo.findUnique({
+            where: { id: filters.saldoId },
+            select: { code: true, name: true },
+          })
+        : Promise.resolve(null),
       filters.projectId
         ? prisma.project.findUnique({
             where: { id: filters.projectId },
@@ -125,6 +132,7 @@ async function loadReportData(filters: ReportFilters): Promise<ReportData> {
         : Promise.resolve(null),
     ]);
 
+  if (filters.saldoId && !saldo) throw notFound("Saldo tidak ditemukan.");
   if (filters.projectId && !project) throw notFound("Proyek tidak ditemukan.");
   if (filters.catalogId && !catalog) throw notFound("Katalog tidak ditemukan.");
   if (project && catalog && catalog.projectId !== filters.projectId) {
@@ -137,6 +145,7 @@ async function loadReportData(filters: ReportFilters): Promise<ReportData> {
     catalogs,
     projects,
     transactions,
+    saldo,
     project,
     catalog,
     capped: transactions.length >= EXPORT_MAX_ROWS,
@@ -197,6 +206,10 @@ function buildSummarySheet(
   styleHeader(sheet.getRow(1));
 
   const infoRows: Array<[string, string]> = [
+    [
+      "Saldo",
+      data.saldo ? `${data.saldo.name} (${data.saldo.code})` : "Semua saldo",
+    ],
     [
       "Proyek",
       data.project ? `${data.project.name} (${data.project.code})` : "Semua proyek",
@@ -573,6 +586,10 @@ export const exportService = {
     doc.moveDown(0.6);
 
     const infoLines: Array<[string, string]> = [
+      [
+        "Saldo",
+        data.saldo ? `${data.saldo.name} (${data.saldo.code})` : "Semua saldo",
+      ],
       [
         "Proyek",
         data.project

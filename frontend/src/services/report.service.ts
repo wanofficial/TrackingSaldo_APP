@@ -1,6 +1,8 @@
 import { apiFetch, apiFetchBlob, toQueryString } from "@/lib/api";
 import type {
   CatalogReportRow,
+  FundFlowFilters,
+  FundFlowReport,
   MonthlyReportPoint,
   ProjectReportRow,
   ReportFilters,
@@ -10,6 +12,13 @@ import type {
 export const reportService = {
   async summary(filters: ReportFilters): Promise<ReportTotals> {
     const response = await apiFetch<ReportTotals>(`/reports/summary${toQueryString(filters)}`);
+    return response.data;
+  },
+
+  async fundFlow(filters: FundFlowFilters): Promise<FundFlowReport> {
+    const response = await apiFetch<FundFlowReport>(
+      `/reports/fund-flow${toQueryString(filters)}`,
+    );
     return response.data;
   },
 

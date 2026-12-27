@@ -4,6 +4,7 @@ import {
   LayoutDashboard,
   ListTree,
   ArrowLeftRight,
+  Wallet,
   type LucideIcon,
 } from "lucide-react";
 
@@ -27,6 +28,7 @@ export const navigationGroups: NavGroup[] = [
   {
     label: "FINANCIAL MANAGEMENT",
     items: [
+      { label: "Saldo", href: "/saldos", icon: Wallet },
       { label: "Transactions", href: "/transactions", icon: ArrowLeftRight },
       { label: "Projects", href: "/projects", icon: FolderKanban },
       { label: "Katalog", href: "/projects", icon: ListTree, dynamic: "firstProjectCatalogs" },
@@ -37,6 +39,7 @@ export const navigationGroups: NavGroup[] = [
 
 export const routeTitles: Record<string, { title: string; section: string }> = {
   "/dashboard": { title: "Dashboard", section: "Overview" },
+  "/saldos": { title: "Saldo", section: "Financial Management" },
   "/transactions": { title: "Transactions", section: "Financial Management" },
   "/projects": { title: "Projects", section: "Financial Management" },
   "/projects/new": { title: "Tambah Proyek", section: "Financial Management" },

@@ -6,6 +6,7 @@ import {
   CircleDollarSign,
   FileClock,
   RotateCcw,
+  Wallet,
 } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
@@ -24,6 +25,7 @@ import { StatCard } from "@/components/ui/stat-card";
 import { flowTypeLabels, flowTypeStyles } from "@/constants/transaction";
 import { useTodayIso } from "@/hooks/useClientTime";
 import { useProjects } from "@/hooks/useProjects";
+import { useSaldos } from "@/hooks/useSaldos";
 import {
   useCatalogReport,
   useMonthlyReport,
@@ -31,7 +33,7 @@ import {
   useReportSummary,
 } from "@/hooks/useReports";
 import { useTransactions } from "@/hooks/useTransactions";
-import { formatDate, formatDateTime, formatDecimal } from "@/lib/format";
+import { formatCurrency, formatDate, formatDateTime, formatDecimal } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { ReportFilters } from "@/types/report";
 
@@ -91,6 +93,7 @@ export function DashboardView() {
   );
 
   const projectsQuery = useProjects({ limit: 100 });
+  const saldosQuery = useSaldos({ limit: 100, sortBy: "createdAt", sortOrder: "asc" });
   const summary = useReportSummary(filters, enabled);
   const monthly = useMonthlyReport(filters, enabled);
   const catalog = useCatalogReport(filters, enabled);
@@ -139,13 +142,59 @@ export function DashboardView() {
       <PageHeader
         eyebrow="Overview"
         title="Dashboard"
-        description="Ringkasan keuangan proyek secara real-time. Seluruh angka dihitung ulang dari transaksi, bukan saldo tersimpan."
+        description="Ringkasan keuangan proyek secara real-time, dengan dana saldo utama yang diperbarui otomatis dari setiap transaksi."
         actions={
           <Link href="/reports" className={buttonClassName({ variant: "outline", size: "sm" })}>
             Buka Laporan
           </Link>
         }
       />
+
+      <Card className="mb-5 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="flex items-center gap-2 text-sm font-bold text-ink">
+            <Wallet className="h-4 w-4 text-primary" />
+            Dana Saldo
+          </p>
+          <Link href="/saldos" className="text-xs font-semibold text-primary hover:text-primary-deep">
+            Kelola saldo
+          </Link>
+        </div>
+        {saldosQuery.isPending ? (
+          <p className="mt-2 text-xs text-muted">Memuat saldo…</p>
+        ) : (saldosQuery.data?.items.length ?? 0) === 0 ? (
+          <p className="mt-2 text-xs text-muted">
+            Belum ada saldo.{" "}
+            <Link href="/saldos" className="font-semibold text-primary hover:text-primary-deep">
+              Buat saldo pertama
+            </Link>{" "}
+            agar proyek memiliki sumber dana.
+          </p>
+        ) : (
+          <div className="mt-3 flex gap-3 overflow-x-auto pb-1">
+            {saldosQuery.data!.items.slice(0, 4).map((saldo) => (
+              <Link
+                key={saldo.id}
+                href={`/saldos/${saldo.id}`}
+                className="min-w-[180px] rounded-xl bg-light-pink/80 px-4 py-3 transition hover:bg-blush"
+              >
+                <p className="text-[10px] font-bold uppercase tracking-wide text-muted">
+                  {saldo.code}
+                </p>
+                <p className="truncate text-sm font-semibold text-ink">{saldo.name}</p>
+                <p
+                  className={cn(
+                    "mt-1 text-sm font-bold tabular-nums",
+                    saldo.balance.startsWith("-") ? "text-expense" : "text-balance",
+                  )}
+                >
+                  {formatCurrency(saldo.balance)}
+                </p>
+              </Link>
+            ))}
+          </div>
+        )}
+      </Card>
 
       <RomanticMotivationCard />
 

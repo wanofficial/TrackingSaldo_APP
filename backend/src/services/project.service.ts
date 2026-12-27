@@ -1,6 +1,8 @@
-import { Prisma, type Project } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { prisma } from "../config/prisma";
 import { badRequest, conflict, notFound } from "../utils/errors";
+import { lockLedger } from "../utils/ledger";
+import { resolveDefaultSaldoId } from "./saldo.service";
 import type {
   ListProjectsResult,
   ProjectDetail,
@@ -15,6 +17,12 @@ import type {
 } from "../validators/project.validator";
 
 const ZERO = new Prisma.Decimal(0);
+
+const SALDO_INCLUDE = {
+  saldo: { select: { code: true, name: true, balance: true } },
+} as const;
+
+type ProjectWithSaldo = Prisma.ProjectGetPayload<{ include: typeof SALDO_INCLUDE }>;
 
 interface Aggregates {
   income: Prisma.Decimal;
@@ -32,9 +40,13 @@ function asDate(value?: string | null): Date | null | undefined {
   return new Date(`${value}T00:00:00Z`);
 }
 
-function serialize(project: Project): ProjectRecord {
+function serialize(project: ProjectWithSaldo): ProjectRecord {
   return {
     id: project.id,
+    saldoId: project.saldoId,
+    saldoCode: project.saldo.code,
+    saldoName: project.saldo.name,
+    saldoBalance: project.saldo.balance.toFixed(2),
     code: project.code,
     name: project.name,
     description: project.description,
@@ -85,7 +97,7 @@ async function catalogCounts(projectIds: string[]): Promise<Map<string, number>>
 }
 
 function withSummary(
-  project: Project,
+  project: ProjectWithSaldo,
   aggregates: Map<string, Aggregates>,
   catalogs: Map<string, number>,
 ): ProjectWithSummary {
@@ -113,6 +125,12 @@ async function ensureCodeIsAvailable(code: string, exceptId?: string) {
   if (existing) throw conflict("Kode proyek sudah digunakan.");
 }
 
+async function requireSaldoId(saldoId: string): Promise<string> {
+  const saldo = await prisma.saldo.findUnique({ where: { id: saldoId }, select: { id: true } });
+  if (!saldo) throw badRequest("Saldo tidak ditemukan.");
+  return saldo.id;
+}
+
 export const projectService = {
   async listProjects(filters: ListProjectsQuery): Promise<ListProjectsResult> {
     const where: Prisma.ProjectWhereInput = {};
@@ -124,6 +142,7 @@ export const projectService = {
       ];
     }
     if (filters.status) where.status = filters.status;
+    if (filters.saldoId) where.saldoId = filters.saldoId;
 
     // A unique tiebreaker keeps LIMIT/OFFSET pages stable when sort values repeat.
     const orderBy = [
@@ -136,6 +155,7 @@ export const projectService = {
         orderBy,
         skip: (filters.page - 1) * filters.limit,
         take: filters.limit,
+        include: SALDO_INCLUDE,
       }),
       prisma.project.count({ where }),
     ]);
@@ -158,7 +178,7 @@ export const projectService = {
   },
 
   async getProject(id: string): Promise<ProjectDetail> {
-    const project = await prisma.project.findUnique({ where: { id } });
+    const project = await prisma.project.findUnique({ where: { id }, include: SALDO_INCLUDE });
     if (!project) throw notFound("Proyek tidak ditemukan.");
 
     const [aggregates, catalogs, recent] = await Promise.all([
@@ -195,8 +215,12 @@ export const projectService = {
 
   async createProject(input: CreateProjectInput): Promise<ProjectWithSummary> {
     await ensureCodeIsAvailable(input.code);
+    const saldoId = input.saldoId
+      ? await requireSaldoId(input.saldoId)
+      : await resolveDefaultSaldoId();
     const project = await prisma.project.create({
       data: {
+        saldoId,
         code: input.code,
         name: input.name,
         description: input.description ?? null,
@@ -204,6 +228,7 @@ export const projectService = {
         endDate: asDate(input.endDate),
         status: input.status ?? "ACTIVE",
       },
+      include: SALDO_INCLUDE,
     });
     return withSummary(project, new Map(), new Map());
   },
@@ -229,19 +254,60 @@ export const projectService = {
 
     if (input.code) await ensureCodeIsAvailable(input.code, id);
 
-    const project = await prisma.project.update({
-      where: { id },
-      data: {
-        ...(input.code !== undefined ? { code: input.code } : {}),
-        ...(input.name !== undefined ? { name: input.name } : {}),
-        ...(input.description !== undefined
-          ? { description: input.description ?? null }
-          : {}),
-        ...(input.startDate !== undefined ? { startDate: asDate(input.startDate) } : {}),
-        ...(input.endDate !== undefined ? { endDate: asDate(input.endDate) } : {}),
-        ...(input.status !== undefined ? { status: input.status } : {}),
-      },
-    });
+    const movingSaldo = input.saldoId !== undefined && input.saldoId !== existing.saldoId;
+    const updateData: Prisma.ProjectUncheckedUpdateInput = {
+      ...(input.saldoId !== undefined ? { saldoId: input.saldoId } : {}),
+      ...(input.code !== undefined ? { code: input.code } : {}),
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.description !== undefined
+        ? { description: input.description ?? null }
+        : {}),
+      ...(input.startDate !== undefined ? { startDate: asDate(input.startDate) } : {}),
+      ...(input.endDate !== undefined ? { endDate: asDate(input.endDate) } : {}),
+      ...(input.status !== undefined ? { status: input.status } : {}),
+    };
+
+    let project: ProjectWithSaldo;
+    if (movingSaldo) {
+      // Moving a project to another fund would leave its ledger effect behind on
+      // the old fund, so the move is only allowed while the project is empty.
+      // Hold the ledger lock while checking and moving so a concurrent
+      // transaction cannot attach to the old fund after the check.
+      project = await prisma.$transaction(async (tx) => {
+        await lockLedger(tx);
+        const current = await tx.project.findUnique({
+          where: { id },
+          include: { _count: { select: { transactions: true } } },
+        });
+        if (!current) throw notFound("Proyek tidak ditemukan.");
+        if (current.status === "ARCHIVED" && !isReactivation) {
+          throw conflict(
+            "Proyek diarsipkan bersifat read-only. Aktifkan kembali proyek untuk mengubahnya.",
+          );
+        }
+        const targetSaldo = await tx.saldo.findUnique({
+          where: { id: input.saldoId! },
+          select: { id: true },
+        });
+        if (!targetSaldo) throw badRequest("Saldo tidak ditemukan.");
+        if (current._count.transactions > 0) {
+          throw conflict(
+            "Saldo proyek tidak dapat dipindahkan karena proyek sudah memiliki riwayat transaksi.",
+          );
+        }
+        return tx.project.update({
+          where: { id },
+          data: updateData,
+          include: SALDO_INCLUDE,
+        });
+      });
+    } else {
+      project = await prisma.project.update({
+        where: { id },
+        data: updateData,
+        include: SALDO_INCLUDE,
+      });
+    }
 
     const [aggregates, catalogs] = await Promise.all([
       aggregateFor([id]),
@@ -256,7 +322,11 @@ export const projectService = {
   ): Promise<ProjectWithSummary> {
     const existing = await prisma.project.findUnique({ where: { id }, select: { id: true } });
     if (!existing) throw notFound("Proyek tidak ditemukan.");
-    const project = await prisma.project.update({ where: { id }, data: { status } });
+    const project = await prisma.project.update({
+      where: { id },
+      data: { status },
+      include: SALDO_INCLUDE,
+    });
     const [aggregates, catalogs] = await Promise.all([
       aggregateFor([id]),
       catalogCounts([id]),

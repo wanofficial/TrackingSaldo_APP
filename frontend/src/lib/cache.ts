@@ -9,5 +9,6 @@ export function invalidateFinancialData(queryClient: QueryClient): Promise<unkno
     queryClient.invalidateQueries({ queryKey: ["transactions"] }),
     queryClient.invalidateQueries({ queryKey: ["projects"] }),
     queryClient.invalidateQueries({ queryKey: ["reports"] }),
+    queryClient.invalidateQueries({ queryKey: ["saldos"] }),
   ]);
 }

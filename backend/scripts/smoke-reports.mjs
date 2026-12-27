@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { prisma } from "./prisma-client.mjs";
+import { captureSaldoState, restoreSaldoState } from "./smoke-saldo.mjs";
 import { smokeHeaders } from "./smoke-headers.mjs";
 
 const base = "http://localhost:4000/api";
@@ -22,6 +23,7 @@ function expect(actual, expected, label) {
 }
 
 const created = { projects: [], catalogs: [], transactions: [] };
+const saldoState = await captureSaldoState();
 
 async function addProject(code, name) {
   const response = await request("POST", "/projects", { code, name });
@@ -109,5 +111,6 @@ try {
   if (created.projects.length) {
     await prisma.project.deleteMany({ where: { id: { in: created.projects } } });
   }
+  await restoreSaldoState(saldoState);
   await prisma.$disconnect();
 }

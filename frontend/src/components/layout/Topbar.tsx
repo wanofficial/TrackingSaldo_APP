@@ -13,6 +13,7 @@ export function Topbar({ onOpenMobile }: { onOpenMobile: () => void }) {
   const today = useTodayLabel();
 
   const projectRoute = pathname.match(/^\/projects\/([^/]+)(\/(catalogs|edit))?/);
+  const saldoRoute = pathname.match(/^\/saldos\/([^/]+)/);
   const dynamicMatch =
     projectRoute && projectRoute[1] !== "new"
       ? {
@@ -23,7 +24,9 @@ export function Topbar({ onOpenMobile }: { onOpenMobile: () => void }) {
               : "Detail Proyek",
           section: "Financial Management",
         }
-      : null;
+      : saldoRoute
+        ? { title: "Detail Saldo", section: "Financial Management" }
+        : null;
   const match =
     dynamicMatch ??
     Object.entries(routeTitles)

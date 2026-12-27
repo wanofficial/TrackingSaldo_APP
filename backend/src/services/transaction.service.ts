@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../config/prisma";
@@ -10,38 +11,39 @@ import {
   type StoredAttachment,
 } from "./attachment.service";
 import { badRequest, conflict, notFound } from "../utils/errors";
+import { lockLedger, signedAmount } from "../utils/ledger";
 import { buildTransactionWhere } from "../utils/transaction-filter";
 import type {
   ListTransactionsResult,
   TransactionTotals,
   TransactionWithNames,
+  TransferTransactionsResult,
 } from "../types/transaction.types";
 import type {
   CreateTransactionInput,
   ListTransactionsQuery,
+  TransferTransactionInput,
   UpdateTransactionInput,
 } from "../validators/transaction.validator";
 
 const ZERO = new Prisma.Decimal(0);
 const EXPORT_MAX_ROWS = 50_000;
-// Serializes ledger mutations so two requests cannot both pass the balance
-// check before either write becomes visible.
-const LEDGER_LOCK_KEY = 764123901;
 
 type DbClient = Prisma.TransactionClient;
 
-interface BalancePair {
-  income: Prisma.Decimal;
-  expense: Prisma.Decimal;
-  balance: Prisma.Decimal;
-}
+const TRANSACTION_INCLUDE = {
+  project: {
+    select: {
+      name: true,
+      saldo: { select: { id: true, code: true, name: true } },
+    },
+  },
+  catalog: { select: { name: true } },
+  attachments: true,
+} as const satisfies Prisma.TransactionInclude;
 
 type TransactionWithRelations = Prisma.TransactionGetPayload<{
-  include: {
-    project: { select: { name: true } };
-    catalog: { select: { name: true } };
-    attachments: true;
-  };
+  include: typeof TRANSACTION_INCLUDE;
 }>;
 
 function dateOnly(value: Date): string {
@@ -68,7 +70,11 @@ function serialize(transaction: TransactionWithRelations): TransactionWithNames 
   return {
     id: transaction.id,
     projectId: transaction.projectId,
+    saldoId: transaction.project.saldo.id,
+    saldoCode: transaction.project.saldo.code,
+    saldoName: transaction.project.saldo.name,
     catalogId: transaction.catalogId,
+    transferGroupId: transaction.transferGroupId,
     type: transaction.type,
     transactionDate: dateOnly(transaction.transactionDate),
     amount: transaction.amount.toFixed(2),
@@ -97,80 +103,41 @@ function totalsFrom(groups: Array<{ type: "INCOME" | "EXPENSE"; _sum: { amount: 
   };
 }
 
-function makePair(income = ZERO, expense = ZERO): BalancePair {
-  return { income, expense, balance: income.minus(expense) };
-}
-
-function addGroup(
-  pair: BalancePair,
-  type: "INCOME" | "EXPENSE",
-  amount: Prisma.Decimal | null,
-) {
-  const value = amount ?? ZERO;
-  if (type === "INCOME") pair.income = pair.income.plus(value);
-  else pair.expense = pair.expense.plus(value);
-  pair.balance = pair.income.minus(pair.expense);
-}
-
-async function lockLedger(db: DbClient) {
-  // pg_advisory_xact_lock returns PostgreSQL `void`; cast to text so Prisma's
-  // raw query deserializer receives a supported scalar type.
-  await db.$queryRaw`SELECT pg_advisory_xact_lock(${LEDGER_LOCK_KEY}::bigint)::text AS locked`;
-}
-
-async function projectBalances(
+/**
+ * Applies a signed amount to the stored fund balance. The caller must already
+ * hold the ledger lock. A negative delta is rejected when it would push the
+ * fund below zero (legacy negative funds may stay at the same deficit).
+ */
+async function applySaldoDelta(
   db: DbClient,
-  projectIds: string[],
-): Promise<Map<string, BalancePair>> {
-  const ids = [...new Set(projectIds)];
-  const balances = new Map<string, BalancePair>(ids.map((id) => [id, makePair()]));
-  if (ids.length === 0) return balances;
+  saldoId: string,
+  delta: Prisma.Decimal,
+  guard = true,
+): Promise<void> {
+  if (guard && delta.isNegative()) {
+    const saldo = await db.saldo.findUnique({ where: { id: saldoId } });
+    if (!saldo) throw conflict("Saldo proyek tidak ditemukan.");
 
-  const groups = await db.transaction.groupBy({
-    by: ["projectId", "type"],
-    where: { projectId: { in: ids } },
-    _sum: { amount: true },
-  });
-  for (const group of groups) {
-    const pair = balances.get(group.projectId);
-    if (pair) addGroup(pair, group.type, group._sum.amount);
+    const next = saldo.balance.plus(delta);
+    const floor = saldo.balance.isNegative() ? saldo.balance : ZERO;
+    if (next.lt(floor)) {
+      const available = saldo.balance;
+      const needed = delta.abs();
+      const message = available.lte(ZERO)
+        ? available.isZero()
+          ? "Transaksi tidak dapat dicatat karena dana saldo masih Rp 0,00. Tambahkan dana saldo atau catat pemasukan terlebih dahulu."
+          : `Transaksi tidak dapat dicatat karena dana saldo minus Rp ${available.abs().toFixed(2)}. Tambahkan dana saldo atau catat pemasukan terlebih dahulu.`
+        : `Transaksi melebihi dana saldo. Dana tersedia Rp ${available.toFixed(2)}, jumlah yang dibutuhkan Rp ${needed.toFixed(2)}.`;
+
+      throw conflict(message, {
+        saldoId,
+        available: available.toFixed(2),
+        requested: needed.toFixed(2),
+        balance: next.toFixed(2),
+      });
+    }
   }
-  return balances;
-}
-
-function assertExpenseAllowed(
-  before: Map<string, BalancePair>,
-  after: Map<string, BalancePair>,
-  projectIds: string[],
-) {
-  for (const projectId of new Set(projectIds)) {
-    const previous = before.get(projectId) ?? makePair();
-    const next = after.get(projectId) ?? makePair();
-
-    // Only guard changes that add expense to the project. Editing metadata,
-    // reducing an expense, deleting an expense, or moving it out is allowed.
-    if (next.expense.lte(previous.expense)) continue;
-
-    // Legacy data may already be negative. Let it stay at the same deficit,
-    // but never allow a new expense to make it worse.
-    const floor = previous.balance.isNegative() ? previous.balance : ZERO;
-    if (next.balance.gte(floor)) continue;
-
-    const addedExpense = next.expense.minus(previous.expense);
-    const available = previous.balance;
-    const message = available.lte(ZERO)
-      ? available.isZero()
-        ? "Pengeluaran tidak dapat dicatat karena saldo proyek masih Rp 0,00. Catat pemasukan terlebih dahulu."
-        : `Pengeluaran tidak dapat dicatat karena saldo proyek minus Rp ${available.abs().toFixed(2)}. Catat pemasukan terlebih dahulu.`
-      : `Pengeluaran melebihi saldo proyek. Saldo tersedia Rp ${available.toFixed(2)}, jumlah pengeluaran Rp ${addedExpense.toFixed(2)}.`;
-
-    throw conflict(message, {
-      projectId,
-      available: available.toFixed(2),
-      requested: addedExpense.toFixed(2),
-      balance: next.balance.toFixed(2),
-    });
-  }
+  await db.saldo.update({ where: { id: saldoId }, data: { balance: { increment: delta } } });
 }
 
 async function requireContext(
@@ -178,11 +145,11 @@ async function requireContext(
   catalogId: string | null,
   type: "INCOME" | "EXPENSE",
   mutable: boolean,
-  db: Pick<typeof prisma, "project" | "catalog" | "transaction"> = prisma,
+  db: Pick<typeof prisma, "project" | "catalog" | "transaction" | "saldo"> = prisma,
 ) {
   const project = await db.project.findUnique({
     where: { id: projectId },
-    select: { id: true, status: true },
+    select: { id: true, name: true, saldoId: true, status: true },
   });
   if (!project) throw badRequest("Proyek tidak ditemukan.");
   if (mutable && project.status === "ARCHIVED") {
@@ -202,6 +169,7 @@ async function requireContext(
       throw conflict("Katalog nonaktif tidak dapat digunakan untuk transaksi.");
     }
   }
+  return project;
 }
 
 async function removeAttachmentFile(storedPath: string | null) {
@@ -243,11 +211,7 @@ export const transactionService = {
         ] as Prisma.TransactionOrderByWithRelationInput[],
         skip: (filters.page - 1) * filters.limit,
         take: filters.limit,
-        include: {
-          project: { select: { name: true } },
-          catalog: { select: { name: true } },
-          attachments: true,
-        },
+        include: TRANSACTION_INCLUDE,
       }),
       prisma.transaction.count({ where }),
       prisma.transaction.groupBy({
@@ -278,11 +242,7 @@ export const transactionService = {
         { id: "asc" },
       ] as Prisma.TransactionOrderByWithRelationInput[],
       take: EXPORT_MAX_ROWS,
-      include: {
-        project: { select: { name: true } },
-        catalog: { select: { name: true } },
-        attachments: true,
-      },
+      include: TRANSACTION_INCLUDE,
     });
     return rows.map(serialize);
   },
@@ -290,11 +250,7 @@ export const transactionService = {
   async getTransaction(id: string): Promise<TransactionWithNames> {
     const transaction = await prisma.transaction.findUnique({
       where: { id },
-      include: {
-        project: { select: { name: true } },
-        catalog: { select: { name: true } },
-        attachments: true,
-      },
+      include: TRANSACTION_INCLUDE,
     });
     if (!transaction) throw notFound("Transaksi tidak ditemukan.");
     return serialize(transaction);
@@ -355,16 +311,23 @@ export const transactionService = {
     let uploaded: StoredAttachment[] = [];
     try {
       uploaded = await attachmentService.upload(files);
-      // Re-check the project/catalog context and balance rule in the same
+      // Re-check the project/catalog context and fund balance in the same
       // transaction as the write.
       const transaction = await prisma.$transaction(async (tx) => {
         await lockLedger(tx);
-        await requireContext(input.projectId, input.catalogId ?? null, input.type, true, tx);
-        const before =
-          input.type === "EXPENSE"
-            ? await projectBalances(tx, [input.projectId])
-            : null;
-        const created = await tx.transaction.create({
+        const project = await requireContext(
+          input.projectId,
+          input.catalogId ?? null,
+          input.type,
+          true,
+          tx,
+        );
+        await applySaldoDelta(
+          tx,
+          project.saldoId,
+          signedAmount(input.type, new Prisma.Decimal(input.amount)),
+        );
+        return tx.transaction.create({
           data: {
             projectId: input.projectId,
             catalogId: input.catalogId ?? null,
@@ -376,23 +339,65 @@ export const transactionService = {
               create: attachmentCreateData(uploaded),
             },
           },
-          include: {
-            project: { select: { name: true } },
-            catalog: { select: { name: true } },
-            attachments: true,
-          },
+          include: TRANSACTION_INCLUDE,
         });
-        if (before) {
-          const after = await projectBalances(tx, [input.projectId]);
-          assertExpenseAllowed(before, after, [input.projectId]);
-        }
-        return created;
       });
       return serialize(transaction);
     } catch (error) {
       await removeStoredAttachments(uploaded);
       throw error;
     }
+  },
+
+  async createTransfer(input: TransferTransactionInput): Promise<TransferTransactionsResult> {
+    const amount = new Prisma.Decimal(input.amount);
+    const transactionDate = new Date(`${input.transactionDate}T00:00:00Z`);
+    const note = input.description.trim();
+    const transferGroupId = randomUUID();
+
+    const result = await prisma.$transaction(async (tx) => {
+      await lockLedger(tx);
+      const fromProject = await requireContext(input.fromProjectId, null, "EXPENSE", true, tx);
+      const toProject = await requireContext(input.toProjectId, null, "INCOME", true, tx);
+
+      const suffix = note ? ` — ${note}` : "";
+      // Moving funds out of the source and into the destination is written as
+      // two ledger rows so each project/saldo keeps its own income/expense view.
+      // A move within one saldo nets to zero and must not be rejected by the
+      // temporary dip of its first leg; only cross-saldo moves change a fund.
+      if (fromProject.saldoId !== toProject.saldoId) {
+        await applySaldoDelta(tx, fromProject.saldoId, signedAmount("EXPENSE", amount));
+        await applySaldoDelta(tx, toProject.saldoId, signedAmount("INCOME", amount));
+      }
+
+      const expense = await tx.transaction.create({
+        data: {
+          projectId: input.fromProjectId,
+          catalogId: null,
+          transferGroupId,
+          type: "EXPENSE",
+          transactionDate,
+          amount,
+          description: `Transfer ke ${toProject.name}${suffix}`,
+        },
+        include: TRANSACTION_INCLUDE,
+      });
+      const income = await tx.transaction.create({
+        data: {
+          projectId: input.toProjectId,
+          catalogId: null,
+          transferGroupId,
+          type: "INCOME",
+          transactionDate,
+          amount,
+          description: `Transfer dari ${fromProject.name}${suffix}`,
+        },
+        include: TRANSACTION_INCLUDE,
+      });
+      return { expense, income };
+    });
+
+    return { expense: serialize(result.expense), income: serialize(result.income) };
   },
 
   async updateTransaction(
@@ -408,7 +413,7 @@ export const transactionService = {
         await lockLedger(tx);
         const existing = await tx.transaction.findUnique({
           where: { id },
-          include: { attachments: true },
+          include: { attachments: true, project: { select: { saldoId: true } } },
         });
         if (!existing) throw notFound("Transaksi tidak ditemukan.");
 
@@ -417,9 +422,9 @@ export const transactionService = {
         const catalogId =
           input.catalogId !== undefined ? input.catalogId : existing.catalogId;
         const type = input.type ?? existing.type;
-        await requireContext(projectId, catalogId, type, true, tx);
-        const affectedProjects = [existing.projectId, projectId];
-        const before = await projectBalances(tx, affectedProjects);
+        const amount =
+          input.amount !== undefined ? new Prisma.Decimal(input.amount) : existing.amount;
+        const project = await requireContext(projectId, catalogId, type, true, tx);
         const replaceAttachments = uploaded.length > 0 || clearAttachment;
 
         const updated = await tx.transaction.update({
@@ -443,14 +448,18 @@ export const transactionService = {
                 }
               : {}),
           },
-          include: {
-            project: { select: { name: true } },
-            catalog: { select: { name: true } },
-            attachments: true,
-          },
+          include: TRANSACTION_INCLUDE,
         });
-        const after = await projectBalances(tx, affectedProjects);
-        assertExpenseAllowed(before, after, affectedProjects);
+        // Move the fund effect from the old values to the new ones. When the
+        // fund changes, reverse the old effect and charge the new fund.
+        const previousSigned = signedAmount(existing.type, existing.amount);
+        const nextSigned = signedAmount(type, amount);
+        if (existing.project.saldoId === project.saldoId) {
+          await applySaldoDelta(tx, project.saldoId, nextSigned.minus(previousSigned));
+        } else {
+          await applySaldoDelta(tx, existing.project.saldoId, previousSigned.negated(), false);
+          await applySaldoDelta(tx, project.saldoId, nextSigned);
+        }
         return {
           transaction: updated,
           previousPath: existing.attachmentPath,
@@ -477,19 +486,31 @@ export const transactionService = {
   },
 
   async deleteTransaction(id: string): Promise<{ id: string }> {
-    const transaction = await prisma.transaction.findUnique({
-      where: { id },
-      include: {
-        project: { select: { status: true } },
-        attachments: true,
-      },
+    // Read and validate inside the ledger lock so a concurrent edit cannot
+    // leave the stored balance reversed by the previous amount/type.
+    const transaction = await prisma.$transaction(async (tx) => {
+      await lockLedger(tx);
+      const existing = await tx.transaction.findUnique({
+        where: { id },
+        include: {
+          project: { select: { status: true, saldoId: true } },
+          attachments: true,
+        },
+      });
+      if (!existing) throw notFound("Transaksi tidak ditemukan.");
+      if (existing.project.status === "ARCHIVED") {
+        throw conflict("Transaksi pada proyek arsip tidak dapat dihapus.");
+      }
+      // Deleting is never blocked by the fund rule; just reverse the stored effect.
+      await applySaldoDelta(
+        tx,
+        existing.project.saldoId,
+        signedAmount(existing.type, existing.amount).negated(),
+        false,
+      );
+      await tx.transaction.delete({ where: { id } });
+      return existing;
     });
-    if (!transaction) throw notFound("Transaksi tidak ditemukan.");
-    if (transaction.project.status === "ARCHIVED") {
-      throw conflict("Transaksi pada proyek arsip tidak dapat dihapus.");
-    }
-
-    await prisma.transaction.delete({ where: { id } });
     await removeStoredAttachments(
       transaction.attachments.map((attachment) => ({
         url: attachment.url,

@@ -2,6 +2,10 @@ import type { ProjectStatus } from "@prisma/client";
 
 export interface ProjectRecord {
   id: string;
+  saldoId: string;
+  saldoCode: string;
+  saldoName: string;
+  saldoBalance: string;
   code: string;
   name: string;
   description: string | null;

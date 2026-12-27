@@ -14,11 +14,14 @@ try {
   console.log('PASS: Prisma connected to the configured database')
 
   await prisma.$transaction(async (tx) => {
+    const saldo = await tx.saldo.create({
+      data: { code: id('chk-saldo'), name: 'Constraint check fund' },
+    })
     const projectA = await tx.project.create({
-      data: { code: id('chk-pa'), name: 'Constraint check A' },
+      data: { saldoId: saldo.id, code: id('chk-pa'), name: 'Constraint check A' },
     })
     const projectB = await tx.project.create({
-      data: { code: id('chk-pb'), name: 'Constraint check B' },
+      data: { saldoId: saldo.id, code: id('chk-pb'), name: 'Constraint check B' },
     })
     const incomeCatalog = await tx.catalog.create({
       data: { projectId: projectA.id, name: 'Income', type: 'INCOME' },
@@ -111,6 +114,14 @@ try {
     } catch (error) {
       if (String(error.message).startsWith('FAILED:')) throw error
       console.log('PASS: catalog with transaction history cannot be deleted')
+    }
+
+    try {
+      await tx.saldo.delete({ where: { id: saldo.id } })
+      throw new Error('FAILED: saldo with projects was deleted')
+    } catch (error) {
+      if (String(error.message).startsWith('FAILED:')) throw error
+      console.log('PASS: saldo with projects cannot be deleted')
     }
 
     throw new Error('ROLLBACK_VERIFICATION_DATA')

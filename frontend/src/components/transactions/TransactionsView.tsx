@@ -27,8 +27,10 @@ import {
   useCreateTransaction,
   useDeleteTransaction,
   useTransactions,
+  useTransferTransaction,
   useUpdateTransaction,
 } from "@/hooks/useTransactions";
+import { useSaldos } from "@/hooks/useSaldos";
 import { formatCurrency, formatDate, formatDateTime, todayIso } from "@/lib/format";
 import { transactionService } from "@/services/transaction.service";
 import type { FlowType } from "@/types/catalog";
@@ -356,6 +358,10 @@ function TransactionDetailModal({
 
         <dl className="grid gap-3 rounded-xl bg-light-pink/60 p-3 sm:grid-cols-2">
           <DetailItem label="Proyek" value={transaction.projectName} />
+          <DetailItem
+            label="Saldo"
+            value={`${transaction.saldoName} (${transaction.saldoCode})`}
+          />
           <DetailItem label="Katalog" value={transaction.catalogName ?? "Tanpa katalog"} />
           <DetailItem label="Tanggal Transaksi" value={formatDate(transaction.transactionDate)} />
           <DetailItem label="Dibuat" value={formatDateTime(transaction.createdAt)} />
@@ -420,19 +426,28 @@ function TransactionFormModal({
 }) {
   const create = useCreateTransaction();
   const update = useUpdateTransaction(transaction?.id ?? "");
+  const transfer = useTransferTransaction();
+  const saldosQuery = useSaldos({ limit: 100, sortBy: "name", sortOrder: "asc" });
   const {
     register,
     handleSubmit,
     control,
     setValue,
     getValues,
+    clearErrors,
     formState: { errors, isSubmitting },
   } = useForm<TransactionFormValues>({
     resolver: zodResolver(transactionFormSchema),
     defaultValues: {
+      mode: "SINGLE",
+      saldoId: "",
       projectId: transaction?.projectId ?? initialProjectId,
       type: transaction?.type ?? "INCOME",
       catalogId: transaction?.catalogId ?? "",
+      fromSaldoId: "",
+      fromProjectId: "",
+      toSaldoId: "",
+      toProjectId: "",
       transactionDate: transaction?.transactionDate ?? todayIso(),
       amount: transaction?.amount ?? "",
       description: transaction?.description ?? "",
@@ -441,12 +456,36 @@ function TransactionFormModal({
     },
   });
 
+  const mode = useWatch({ control, name: "mode" });
+  const saldoId = useWatch({ control, name: "saldoId" });
   const projectId = useWatch({ control, name: "projectId" });
   const type = useWatch({ control, name: "type" });
   const catalogId = useWatch({ control, name: "catalogId" });
+  const fromSaldoId = useWatch({ control, name: "fromSaldoId" });
+  const fromProjectId = useWatch({ control, name: "fromProjectId" });
+  const toSaldoId = useWatch({ control, name: "toSaldoId" });
+  const toProjectId = useWatch({ control, name: "toProjectId" });
+  const description = useWatch({ control, name: "description" }) ?? "";
   const clearAttachment = useWatch({ control, name: "clearAttachment" });
   const selectedFiles = useWatch({ control, name: "attachments" }) ?? [];
-  const catalogQuery = useCatalogs(projectId, { type, status: "ACTIVE", limit: 100 });
+
+  const saldos = saldosQuery.data?.items ?? [];
+  const singleProjects = projects.filter((project) => project.saldoId === saldoId);
+  const fromProjects = projects.filter(
+    (project) => project.saldoId === fromSaldoId && project.status !== "ARCHIVED",
+  );
+  const toProjects = projects.filter(
+    (project) => project.saldoId === toSaldoId && project.status !== "ARCHIVED",
+  );
+  const fromProject = projects.find((project) => project.id === fromProjectId);
+  const toProject = projects.find((project) => project.id === toProjectId);
+  const fromSaldo = saldos.find((saldo) => saldo.id === fromSaldoId);
+
+  const catalogQuery = useCatalogs(mode === "SINGLE" ? projectId : "", {
+    type,
+    status: "ACTIVE",
+    limit: 100,
+  });
   const previousContext = useRef({ projectId, type });
 
   const handleAttachmentChange = (fileList: FileList | null) => {
@@ -485,11 +524,17 @@ function TransactionFormModal({
   }, [projectId, type, setValue]);
 
   useEffect(() => {
-    // Projects may arrive after the modal is opened.
+    // Projects/saldos may arrive after the modal is opened; keep the selected
+    // project's parent saldo in sync without overwriting an explicit choice.
     if (!getValues("projectId") && initialProjectId) {
       setValue("projectId", initialProjectId, { shouldValidate: true });
     }
-  }, [initialProjectId, getValues, setValue]);
+    if (!getValues("saldoId")) {
+      const currentProjectId = getValues("projectId") || initialProjectId;
+      const project = projects.find((item) => item.id === currentProjectId);
+      if (project) setValue("saldoId", project.saldoId, { shouldValidate: true });
+    }
+  }, [initialProjectId, projects, getValues, setValue]);
 
   const catalogs: { id: string; name: string }[] = catalogQuery.data?.items ?? [];
   const options =
@@ -515,8 +560,46 @@ function TransactionFormModal({
     autoFilledName.current = selectedCatalogName;
   }, [catalogId, selectedCatalogName, getValues, setValue]);
 
-  const busy = isSubmitting || create.isPending || update.isPending;
+  const switchMode = (nextMode: TransactionFormValues["mode"]) => {
+    if (mode === nextMode) return;
+    if (nextMode === "TRANSFER") {
+      const currentSaldo = getValues("saldoId");
+      const currentProject = getValues("projectId");
+      if (!getValues("fromSaldoId")) {
+        const fallbackSaldo = currentSaldo || saldos[0]?.id || "";
+        if (fallbackSaldo) setValue("fromSaldoId", fallbackSaldo);
+      }
+      if (!getValues("fromProjectId") && currentProject) {
+        setValue("fromProjectId", currentProject);
+      }
+    }
+    setValue("mode", nextMode, { shouldValidate: false });
+    clearErrors();
+  };
+
+  const transferSuffix = description.trim() ? ` — ${description.trim()}` : "";
+  const transferExpenseDescription = `Transfer ke ${toProject?.name ?? "proyek tujuan"}${transferSuffix}`;
+  const transferIncomeDescription = `Transfer dari ${fromProject?.name ?? "proyek sumber"}${transferSuffix}`;
+
+  const busy = isSubmitting || create.isPending || update.isPending || transfer.isPending;
   const submit = handleSubmit(async (values) => {
+    if (values.mode === "TRANSFER") {
+      if (transaction) return;
+      try {
+        await transfer.mutateAsync({
+          fromProjectId: values.fromProjectId,
+          toProjectId: values.toProjectId,
+          transactionDate: values.transactionDate,
+          amount: values.amount.trim(),
+          description: values.description.trim(),
+        });
+        onClose();
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Gagal mencatat transfer.");
+      }
+      return;
+    }
+
     if (
       values.catalogId &&
       catalogQuery.data &&
@@ -551,169 +634,392 @@ function TransactionFormModal({
       className="max-w-2xl"
     >
       <form onSubmit={submit} noValidate className="space-y-4">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Proyek" required error={errors.projectId?.message}>
-            <Select {...register("projectId")} disabled={busy}>
-              <option value="">Pilih proyek</option>
-              {projects.map((project) => (
-                <option
-                  key={project.id}
-                  value={project.id}
-                  disabled={project.status === "ARCHIVED" && project.id !== transaction?.projectId}
-                >
-                  {project.name}
-                  {project.status === "ARCHIVED" ? " (arsip)" : ""}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="Jenis" required error={errors.type?.message}>
-            <Select {...register("type")} disabled={busy}>
-              <option value="INCOME">Pemasukan</option>
-              <option value="EXPENSE">Pengeluaran</option>
-            </Select>
-          </Field>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field
-            label="Katalog (opsional)"
-            error={errors.catalogId?.message}
-            hint={
-              projectId && options.length === 0
-                ? "Belum ada katalog aktif untuk proyek dan jenis ini."
-                : undefined
-            }
+        {!transaction && (
+          <div
+            className="grid grid-cols-2 gap-1 rounded-xl bg-light-pink/70 p-1"
+            role="group"
+            aria-label="Mode pencatatan"
           >
-            <Controller
-              control={control}
-              name="catalogId"
-              render={({ field }) => (
-                <Select
-                  value={field.value}
-                  onChange={field.onChange}
-                  onBlur={field.onBlur}
-                  name={field.name}
-                  disabled={busy || !projectId}
-                  aria-label="Katalog (opsional)"
-                >
-                  <option value="">Tanpa katalog</option>
-                  {options.map((option) => (
-                    <option key={option.id} value={option.id}>
-                      {option.name}
+            <button
+              type="button"
+              aria-pressed={mode === "SINGLE"}
+              onClick={() => switchMode("SINGLE")}
+              disabled={busy}
+              className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                mode === "SINGLE"
+                  ? "bg-white text-primary-deep shadow-sm"
+                  : "text-muted hover:text-ink"
+              }`}
+            >
+              Transaksi Biasa
+            </button>
+            <button
+              type="button"
+              aria-pressed={mode === "TRANSFER"}
+              onClick={() => switchMode("TRANSFER")}
+              disabled={busy}
+              className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${
+                mode === "TRANSFER"
+                  ? "bg-white text-primary-deep shadow-sm"
+                  : "text-muted hover:text-ink"
+              }`}
+            >
+              Transfer Antar Saldo
+            </button>
+          </div>
+        )}
+
+        {transaction?.transferGroupId && (
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900">
+            <span className="font-semibold">Salah satu sisi transfer.</span> Mengubah atau
+            menghapus hanya sisi ini akan memutus pasangan transfer. Laporan Alur Dana akan
+            menghitung sisi yang tersisa sebagai pemasukan atau pengeluaran eksternal.
+          </div>
+        )}
+
+        {mode === "TRANSFER" ? (
+          <>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Dari Saldo" required error={errors.fromSaldoId?.message}>
+                <Controller
+                  control={control}
+                  name="fromSaldoId"
+                  render={({ field }) => (
+                    <Select
+                      value={field.value}
+                      onChange={(event) => {
+                        field.onChange(event);
+                        setValue("fromProjectId", "");
+                      }}
+                      onBlur={field.onBlur}
+                      name={field.name}
+                      disabled={busy}
+                      aria-label="Dari saldo"
+                    >
+                      <option value="">Pilih saldo</option>
+                      {saldos.map((saldo) => (
+                        <option key={saldo.id} value={saldo.id}>
+                          {saldo.name} ({saldo.code}) — {formatCurrency(saldo.balance)}
+                        </option>
+                      ))}
+                    </Select>
+                  )}
+                />
+              </Field>
+              <Field
+                label="Dari Proyek"
+                required
+                error={errors.fromProjectId?.message}
+                hint={
+                  fromSaldo
+                    ? `Dana saldo tersedia: ${formatCurrency(fromSaldo.balance)}`
+                    : "Pilih saldo sumber terlebih dahulu."
+                }
+              >
+                <Select {...register("fromProjectId")} disabled={busy || !fromSaldoId}>
+                  <option value="">Pilih proyek</option>
+                  {fromProjects.map((project) => (
+                    <option key={project.id} value={project.id}>
+                      {project.name} ({project.code})
                     </option>
                   ))}
                 </Select>
-              )}
-            />
-          </Field>
-          <Field label="Tanggal" required error={errors.transactionDate?.message}>
-            <Input type="date" {...register("transactionDate")} disabled={busy} />
-          </Field>
-        </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field
-            label="Jumlah (Rp)"
-            required
-            error={errors.amount?.message}
-            hint="Ribuan otomatis memakai titik · maksimal 2 angka desimal"
-          >
-            <Controller
-              control={control}
-              name="amount"
-              render={({ field }) => (
-                <AmountInput value={field.value} onChange={field.onChange} disabled={busy} />
-              )}
-            />
-          </Field>
-          <Field
-            label="Lampiran"
-            group
-            error={errors.attachments?.message}
-            hint="JPG, PNG, WEBP, atau PDF · pilih satu atau beberapa file sekaligus · maks. 10 file, 5 MB per file"
-          >
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                id="transaction-attachment"
-                type="file"
-                multiple
-                accept="image/jpeg,image/png,image/webp,application/pdf"
-                disabled={busy}
-                onChange={(event) => {
-                  handleAttachmentChange(event.target.files);
-                  // Clearing lets the same file be selected again after removal.
-                  event.target.value = "";
-                }}
-                aria-label="Pilih file lampiran"
-                className="min-w-[180px] flex-1 rounded-xl border border-border-pink bg-light-pink px-3 py-2 text-xs text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-blush file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-primary-deep"
-              />
-              {transaction?.hasAttachment && !clearAttachment && selectedFiles.length === 0 && (
-                <label className="flex items-center gap-2 text-xs text-muted">
-                  <input
-                    type="checkbox"
-                    disabled={busy}
-                    {...register("clearAttachment")}
-                    className="accent-primary"
-                  />
-                  Hapus semua lampiran lama
-                </label>
-              )}
+              </Field>
             </div>
-            {selectedFiles.length > 0 && (
-              <div className="mt-2 space-y-1.5">
-                <p className="text-[11px] text-muted">
-                  {selectedFiles.length} file dipilih
-                  {transaction?.hasAttachment && !clearAttachment
-                    ? " · akan menggantikan lampiran lama saat disimpan"
-                    : ""}
-                </p>
-                <ul className="space-y-1.5">
-                  {selectedFiles.map((file, index) => (
-                    <SelectedFileItem
-                      key={`${file.name}-${file.size}-${file.lastModified}`}
-                      file={file}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Ke Saldo" required error={errors.toSaldoId?.message}>
+                <Controller
+                  control={control}
+                  name="toSaldoId"
+                  render={({ field }) => (
+                    <Select
+                      value={field.value}
+                      onChange={(event) => {
+                        field.onChange(event);
+                        setValue("toProjectId", "");
+                      }}
+                      onBlur={field.onBlur}
+                      name={field.name}
                       disabled={busy}
-                      onRemove={() => removeSelectedFile(index)}
-                    />
+                      aria-label="Ke saldo"
+                    >
+                      <option value="">Pilih saldo</option>
+                      {saldos.map((saldo) => (
+                        <option key={saldo.id} value={saldo.id}>
+                          {saldo.name} ({saldo.code}) — {formatCurrency(saldo.balance)}
+                        </option>
+                      ))}
+                    </Select>
+                  )}
+                />
+              </Field>
+              <Field label="Ke Proyek" required error={errors.toProjectId?.message}>
+                <Select {...register("toProjectId")} disabled={busy || !toSaldoId}>
+                  <option value="">Pilih proyek</option>
+                  {toProjects.map((project) => (
+                    <option key={project.id} value={project.id}>
+                      {project.name} ({project.code})
+                    </option>
                   ))}
-                </ul>
-              </div>
-            )}
-            {transaction?.hasAttachment && !clearAttachment && selectedFiles.length === 0 && (
-              <div className="mt-2 space-y-1.5">
-                <p className="text-[11px] text-muted">
-                  {transaction.attachments.length} lampiran tersimpan
-                </p>
-                <ul className="space-y-1.5">
-                  {transaction.attachments.map((attachment) => (
-                    <SavedAttachmentItem
-                      key={attachment.id}
-                      transactionId={transaction.id}
-                      attachment={attachment}
-                    />
+                </Select>
+              </Field>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Tanggal" required error={errors.transactionDate?.message}>
+                <Input type="date" {...register("transactionDate")} disabled={busy} />
+              </Field>
+              <Field
+                label="Jumlah (Rp)"
+                required
+                error={errors.amount?.message}
+                hint="Ribuan otomatis memakai titik · maksimal 2 angka desimal"
+              >
+                <Controller
+                  control={control}
+                  name="amount"
+                  render={({ field }) => (
+                    <AmountInput value={field.value} onChange={field.onChange} disabled={busy} />
+                  )}
+                />
+              </Field>
+            </div>
+            <div className="rounded-xl bg-light-pink/70 px-4 py-3 text-xs leading-relaxed text-muted">
+              <p className="font-semibold text-ink">Pencatatan otomatis</p>
+              <p className="mt-1">
+                <span className="font-semibold text-expense">Pengeluaran</span> di{" "}
+                <span className="font-medium text-ink">
+                  {fromProject?.name ?? "proyek sumber"}
+                </span>
+                : <span className="font-medium text-ink">“{transferExpenseDescription}”</span>
+              </p>
+              <p>
+                <span className="font-semibold text-income">Pemasukan</span> di{" "}
+                <span className="font-medium text-ink">
+                  {toProject?.name ?? "proyek tujuan"}
+                </span>
+                : <span className="font-medium text-ink">“{transferIncomeDescription}”</span>
+              </p>
+            </div>
+            <Field
+              label="Keterangan (opsional)"
+              error={errors.description?.message}
+              hint="Ditambahkan di belakang keterangan otomatis. Contoh: Pinjaman dana operasional."
+            >
+              <Textarea
+                {...register("description")}
+                placeholder="Contoh: Pinjaman dana operasional"
+                disabled={busy}
+              />
+            </Field>
+          </>
+        ) : (
+          <>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field
+                label="Saldo"
+                required
+                error={errors.saldoId?.message}
+                hint="Pilih saldo untuk menyaring daftar proyek di bawahnya."
+              >
+                <Controller
+                  control={control}
+                  name="saldoId"
+                  render={({ field }) => (
+                    <Select
+                      value={field.value}
+                      onChange={(event) => {
+                        field.onChange(event);
+                        setValue("projectId", "");
+                        setValue("catalogId", "");
+                      }}
+                      onBlur={field.onBlur}
+                      name={field.name}
+                      disabled={busy}
+                      aria-label="Saldo"
+                    >
+                      <option value="">Pilih saldo</option>
+                      {saldos.map((saldo) => (
+                        <option key={saldo.id} value={saldo.id}>
+                          {saldo.name} ({saldo.code}) — {formatCurrency(saldo.balance)}
+                        </option>
+                      ))}
+                    </Select>
+                  )}
+                />
+              </Field>
+              <Field label="Proyek" required error={errors.projectId?.message}>
+                <Select {...register("projectId")} disabled={busy || !saldoId}>
+                  <option value="">
+                    {saldoId ? "Pilih proyek" : "Pilih saldo terlebih dahulu"}
+                  </option>
+                  {singleProjects.map((project) => (
+                    <option
+                      key={project.id}
+                      value={project.id}
+                      disabled={
+                        project.status === "ARCHIVED" && project.id !== transaction?.projectId
+                      }
+                    >
+                      {project.name}
+                      {project.status === "ARCHIVED" ? " (arsip)" : ""}
+                    </option>
                   ))}
-                </ul>
+                </Select>
+              </Field>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Jenis" required error={errors.type?.message}>
+                <Select {...register("type")} disabled={busy}>
+                  <option value="INCOME">Pemasukan</option>
+                  <option value="EXPENSE">Pengeluaran</option>
+                </Select>
+              </Field>
+              <Field label="Tanggal" required error={errors.transactionDate?.message}>
+                <Input type="date" {...register("transactionDate")} disabled={busy} />
+              </Field>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field
+                label="Katalog (opsional)"
+                error={errors.catalogId?.message}
+                hint={
+                  projectId && options.length === 0
+                    ? "Belum ada katalog aktif untuk proyek dan jenis ini."
+                    : undefined
+                }
+              >
+                <Controller
+                  control={control}
+                  name="catalogId"
+                  render={({ field }) => (
+                    <Select
+                      value={field.value}
+                      onChange={field.onChange}
+                      onBlur={field.onBlur}
+                      name={field.name}
+                      disabled={busy || !projectId}
+                      aria-label="Katalog (opsional)"
+                    >
+                      <option value="">Tanpa katalog</option>
+                      {options.map((option) => (
+                        <option key={option.id} value={option.id}>
+                          {option.name}
+                        </option>
+                      ))}
+                    </Select>
+                  )}
+                />
+              </Field>
+              <Field
+                label="Jumlah (Rp)"
+                required
+                error={errors.amount?.message}
+                hint="Ribuan otomatis memakai titik · maksimal 2 angka desimal"
+              >
+                <Controller
+                  control={control}
+                  name="amount"
+                  render={({ field }) => (
+                    <AmountInput value={field.value} onChange={field.onChange} disabled={busy} />
+                  )}
+                />
+              </Field>
+            </div>
+            <Field
+              label="Lampiran"
+              group
+              error={errors.attachments?.message}
+              hint="JPG, PNG, WEBP, atau PDF · pilih satu atau beberapa file sekaligus · maks. 10 file, 5 MB per file"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  id="transaction-attachment"
+                  type="file"
+                  multiple
+                  accept="image/jpeg,image/png,image/webp,application/pdf"
+                  disabled={busy}
+                  onChange={(event) => {
+                    handleAttachmentChange(event.target.files);
+                    // Clearing lets the same file be selected again after removal.
+                    event.target.value = "";
+                  }}
+                  aria-label="Pilih file lampiran"
+                  className="min-w-[180px] flex-1 rounded-xl border border-border-pink bg-light-pink px-3 py-2 text-xs text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-blush file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-primary-deep"
+                />
+                {transaction?.hasAttachment && !clearAttachment && selectedFiles.length === 0 && (
+                  <label className="flex items-center gap-2 text-xs text-muted">
+                    <input
+                      type="checkbox"
+                      disabled={busy}
+                      {...register("clearAttachment")}
+                      className="accent-primary"
+                    />
+                    Hapus semua lampiran lama
+                  </label>
+                )}
               </div>
-            )}
-          </Field>
-        </div>
-        <Field
-          label="Keterangan"
-          required
-          error={errors.description?.message}
-          hint="Otomatis terisi dari katalog yang dipilih, tetap bisa diedit."
-        >
-          <Textarea
-            {...register("description")}
-            placeholder="Contoh: Pembelian Pasir"
-            disabled={busy}
-          />
-        </Field>
+              {selectedFiles.length > 0 && (
+                <div className="mt-2 space-y-1.5">
+                  <p className="text-[11px] text-muted">
+                    {selectedFiles.length} file dipilih
+                    {transaction?.hasAttachment && !clearAttachment
+                      ? " · akan menggantikan lampiran lama saat disimpan"
+                      : ""}
+                  </p>
+                  <ul className="space-y-1.5">
+                    {selectedFiles.map((file, index) => (
+                      <SelectedFileItem
+                        key={`${file.name}-${file.size}-${file.lastModified}`}
+                        file={file}
+                        disabled={busy}
+                        onRemove={() => removeSelectedFile(index)}
+                      />
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {transaction?.hasAttachment && !clearAttachment && selectedFiles.length === 0 && (
+                <div className="mt-2 space-y-1.5">
+                  <p className="text-[11px] text-muted">
+                    {transaction.attachments.length} lampiran tersimpan
+                  </p>
+                  <ul className="space-y-1.5">
+                    {transaction.attachments.map((attachment) => (
+                      <SavedAttachmentItem
+                        key={attachment.id}
+                        transactionId={transaction.id}
+                        attachment={attachment}
+                      />
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </Field>
+            <Field
+              label="Keterangan"
+              required
+              error={errors.description?.message}
+              hint="Otomatis terisi dari katalog yang dipilih, tetap bisa diedit."
+            >
+              <Textarea
+                {...register("description")}
+                placeholder="Contoh: Pembelian Pasir"
+                disabled={busy}
+              />
+            </Field>
+          </>
+        )}
+
         <div className="flex justify-end gap-2 pt-2">
           <Button type="button" variant="ghost" onClick={onClose} disabled={busy}>
             Batal
           </Button>
           <Button type="submit" loading={busy}>
-            {transaction ? "Simpan Perubahan" : "Tambah Transaksi"}
+            {mode === "TRANSFER"
+              ? "Catat Transfer"
+              : transaction
+                ? "Simpan Perubahan"
+                : "Tambah Transaksi"}
           </Button>
         </div>
       </form>
@@ -978,7 +1284,7 @@ export function TransactionsView() {
                     <td className="px-5 py-4">
                       <p className="font-medium text-ink">{transaction.projectName}</p>
                       <p className="mt-0.5 text-[11px] text-muted">
-                        {transaction.catalogName ?? "Tanpa katalog"}
+                        {transaction.saldoName} · {transaction.catalogName ?? "Tanpa katalog"}
                       </p>
                     </td>
                     <td className="px-5 py-4">
@@ -1053,7 +1359,8 @@ export function TransactionsView() {
                   <div className="min-w-0">
                     <p className="truncate font-semibold text-ink">{transaction.description}</p>
                     <p className="text-[11px] text-muted">
-                      {formatDate(transaction.transactionDate)}
+                      {formatDate(transaction.transactionDate)} · {transaction.projectName} ·{" "}
+                      {transaction.saldoName}
                       {transaction.catalogName ? ` · ${transaction.catalogName}` : ""}
                     </p>
                     <p className="mt-0.5 text-[10px] text-muted/80">
@@ -1161,6 +1468,13 @@ export function TransactionsView() {
             Transaksi <strong>{pendingDelete?.description}</strong> sebesar{" "}
             <strong>{formatCurrency(pendingDelete?.amount ?? "0")}</strong> akan dihapus permanen.
             Saldo proyek akan dihitung ulang otomatis.
+            {pendingDelete?.transferGroupId && (
+              <span className="mt-2 block rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900">
+                Ini salah satu sisi transfer. Menghapus hanya sisi ini akan memutus pasangan
+                transfer; laporan Alur Dana akan menampilkan sisi yang tersisa sebagai
+                pemasukan atau pengeluaran eksternal.
+              </span>
+            )}
           </span>
         }
         confirmLabel="Ya, hapus"

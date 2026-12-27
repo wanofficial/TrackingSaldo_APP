@@ -11,6 +11,7 @@ import {
 } from "@/hooks/useProjects";
 import { useDebounce } from "@/hooks/useDebounce";
 import { useListPage } from "@/hooks/useListPage";
+import { useSaldos } from "@/hooks/useSaldos";
 import { projectStatusLabels, projectStatusOptions, projectStatusStyles } from "@/constants/project";
 import { formatCurrency, formatDate } from "@/lib/format";
 import type { ProjectStatus, ProjectWithSummary } from "@/types/project";
@@ -27,6 +28,7 @@ export function ProjectsView() {
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebounce(search);
   const [status, setStatus] = useState<ProjectStatus | "">("");
+  const [saldoId, setSaldoId] = useState("");
   const [sortBy, setSortBy] = useState<"code" | "name" | "createdAt" | "status">("createdAt");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
   const [pendingDelete, setPendingDelete] = useState<ProjectWithSummary | null>(null);
@@ -35,14 +37,16 @@ export function ProjectsView() {
     status: ProjectStatus;
   } | null>(null);
 
-  const filterKey = `${debouncedSearch}|${status}|${sortBy}|${sortOrder}`;
+  const filterKey = `${debouncedSearch}|${status}|${saldoId}|${sortBy}|${sortOrder}`;
   const { page, setPage, clampTo } = useListPage(filterKey);
 
+  const saldosQuery = useSaldos({ limit: 100, sortBy: "name", sortOrder: "asc" });
   const query = useProjects({
     page,
     limit: 10,
     search: debouncedSearch || undefined,
     status: status || undefined,
+    saldoId: saldoId || undefined,
     sortBy,
     sortOrder,
   });
@@ -75,7 +79,7 @@ export function ProjectsView() {
       <PageHeader
         eyebrow="Financial Management"
         title="Projects"
-        description="Kelola proyek beserta katalog pemasukan dan pengeluarannya. Setiap proyek memiliki saldo yang dihitung otomatis dari transaksi."
+        description="Kelola proyek beserta katalog pemasukan dan pengeluarannya. Setiap proyek berada di bawah satu saldo, dan dana saldo diperbarui otomatis dari transaksi."
         actions={
           <Link
             href="/projects/new"
@@ -88,7 +92,7 @@ export function ProjectsView() {
       />
 
       <Card className="mb-5 p-4">
-        <div className="grid gap-3 md:grid-cols-[1fr_180px_180px_150px]">
+        <div className="grid gap-3 md:grid-cols-[1fr_160px_170px_170px_130px]">
           <div className="relative">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
             <Input
@@ -99,6 +103,18 @@ export function ProjectsView() {
               aria-label="Cari proyek"
             />
           </div>
+          <Select
+            value={saldoId}
+            onChange={(event) => setSaldoId(event.target.value)}
+            aria-label="Filter saldo"
+          >
+            <option value="">Semua saldo</option>
+            {(saldosQuery.data?.items ?? []).map((saldo) => (
+              <option key={saldo.id} value={saldo.id}>
+                {saldo.name}
+              </option>
+            ))}
+          </Select>
           <Select
             value={status}
             onChange={(event) => setStatus(event.target.value as ProjectStatus | "")}
@@ -178,7 +194,9 @@ export function ProjectsView() {
                       >
                         {project.name}
                       </Link>
-                      <p className="mt-0.5 text-[11px] font-medium text-muted">{project.code}</p>
+                      <p className="mt-0.5 text-[11px] font-medium text-muted">
+                        {project.code} · {project.saldoName}
+                      </p>
                     </td>
                     <td className="px-5 py-4">
                       <Badge className={projectStatusStyles[project.status]}>

@@ -12,6 +12,7 @@ import {
   TrendingDown,
   TrendingUp,
   Trash2,
+  Wallet,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -114,6 +115,13 @@ export function ProjectDetail({ id }: { id: string }) {
         <Badge className={projectStatusStyles[project.status]}>
           {projectStatusLabels[project.status]}
         </Badge>
+        <Link
+          href={`/saldos/${project.saldoId}`}
+          className="flex items-center gap-1.5 text-xs font-semibold text-primary hover:text-primary-deep"
+        >
+          <Wallet className="h-3.5 w-3.5" />
+          {project.saldoName}
+        </Link>
         <span className="flex items-center gap-1.5 text-xs text-muted">
           <CalendarDays className="h-3.5 w-3.5" />
           {formatDate(project.startDate)} — {formatDate(project.endDate)}
@@ -217,6 +225,19 @@ export function ProjectDetail({ id }: { id: string }) {
               <span className="font-semibold text-ink">{project.code}</span>
             </div>
             <div className="flex justify-between gap-4">
+              <span className="text-muted">Saldo induk</span>
+              <Link
+                href={`/saldos/${project.saldoId}`}
+                className="text-right font-semibold text-primary hover:text-primary-deep"
+              >
+                {project.saldoName}
+              </Link>
+            </div>
+            <div className="flex justify-between gap-4">
+              <span className="text-muted">Dana tersedia</span>
+              <span className="font-semibold text-ink">{formatCurrency(project.saldoBalance)}</span>
+            </div>
+            <div className="flex justify-between gap-4">
               <span className="text-muted">Katalog</span>
               <Link
                 href={`/projects/${id}/catalogs`}
@@ -234,8 +255,8 @@ export function ProjectDetail({ id }: { id: string }) {
               <span className="text-right text-ink">{formatDateTime(project.updatedAt)}</span>
             </div>
             <div className="rounded-xl bg-blush p-3 text-xs leading-relaxed text-mauve">
-              Saldo tidak disimpan sebagai angka terpisah. Nilai di atas selalu dihitung ulang dari
-              transaksi proyek ini.
+              Saldo proyek dihitung dari transaksinya, sedangkan dana saldo induk tersimpan dan
+              otomatis berkurang atau bertambah dari setiap transaksi.
             </div>
           </CardContent>
         </Card>

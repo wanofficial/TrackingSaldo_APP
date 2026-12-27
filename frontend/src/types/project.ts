@@ -4,6 +4,10 @@ export type ProjectStatus = "ACTIVE" | "COMPLETED" | "ARCHIVED";
 
 export interface Project {
   id: string;
+  saldoId: string;
+  saldoCode: string;
+  saldoName: string;
+  saldoBalance: string;
   code: string;
   name: string;
   description: string | null;
@@ -41,6 +45,7 @@ export interface ProjectDetail extends ProjectWithSummary {
 }
 
 export interface ProjectInput {
+  saldoId?: string;
   code: string;
   name: string;
   description?: string | null;
@@ -53,6 +58,7 @@ export interface ProjectListParams {
   page?: number;
   limit?: number;
   search?: string;
+  saldoId?: string;
   status?: ProjectStatus;
   sortBy?: "code" | "name" | "createdAt" | "status";
   sortOrder?: "asc" | "desc";

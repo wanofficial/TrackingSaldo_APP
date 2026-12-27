@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 
 export interface TransactionFilterValues {
+  saldoId?: string;
   projectId?: string;
   catalogId?: string;
   type?: "INCOME" | "EXPENSE";
@@ -12,6 +13,7 @@ export interface TransactionFilterValues {
 /** Shared by transaction list queries and report aggregations. */
 export function buildTransactionWhere(filters: TransactionFilterValues): Prisma.TransactionWhereInput {
   const where: Prisma.TransactionWhereInput = {};
+  if (filters.saldoId) where.project = { saldoId: filters.saldoId };
   if (filters.projectId) where.projectId = filters.projectId;
   if (filters.catalogId) where.catalogId = filters.catalogId;
   if (filters.type) where.type = filters.type;

@@ -10,6 +10,7 @@ import { authRoutes } from "./routes/auth.routes";
 import { catalogRoutes } from "./routes/catalog.routes";
 import { reportRoutes } from "./routes/report.routes";
 import { projectRoutes } from "./routes/project.routes";
+import { saldoRoutes } from "./routes/saldo.routes";
 import { transactionRoutes } from "./routes/transaction.routes";
 
 export function createApp() {
@@ -38,6 +39,7 @@ export function createApp() {
   app.use("/api/auth", authRoutes);
 
   // All data endpoints require a valid database-backed session.
+  app.use("/api/saldos", requireAuth, saldoRoutes);
   app.use("/api/projects", requireAuth, projectRoutes);
   app.use("/api/projects/:projectId/catalogs", requireAuth, catalogRoutes);
   app.use("/api/transactions", requireAuth, transactionRoutes);

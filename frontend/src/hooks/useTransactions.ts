@@ -4,7 +4,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { invalidateFinancialData } from "@/lib/cache";
 import { transactionService } from "@/services/transaction.service";
-import type { TransactionInput, TransactionListParams } from "@/types/transaction";
+import type {
+  TransactionInput,
+  TransactionListParams,
+  TransferTransactionInput,
+} from "@/types/transaction";
 
 const keys = {
   all: ["transactions"] as const,
@@ -53,6 +57,19 @@ export function useUpdateTransaction(id: string) {
       invalidateRelated(queryClient);
       queryClient.invalidateQueries({ queryKey: keys.detail(id) });
       toast.success("Transaksi berhasil diperbarui.");
+    },
+  });
+}
+
+export function useTransferTransaction() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: TransferTransactionInput) => transactionService.transfer(input),
+    onSuccess: (result) => {
+      invalidateRelated(queryClient);
+      toast.success(
+        `Transfer berhasil: pengeluaran di ${result.expense.projectName} dan pemasukan di ${result.income.projectName}.`,
+      );
     },
   });
 }

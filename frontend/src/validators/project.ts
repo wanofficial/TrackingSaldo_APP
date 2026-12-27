@@ -13,6 +13,7 @@ const dateString = z
 
 export const projectFormSchema = z
   .object({
+    saldoId: z.string().min(1, "Saldo wajib dipilih"),
     code: z
       .string()
       .trim()

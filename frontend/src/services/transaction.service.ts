@@ -5,6 +5,8 @@ import type {
   TransactionListParams,
   TransactionListResult,
   TransactionWithNames,
+  TransferTransactionInput,
+  TransferTransactionsResult,
 } from "@/types/transaction";
 
 function toFormData(input: TransactionInput, files: File[] = []): FormData {
@@ -51,6 +53,14 @@ export const transactionService = {
     const response = await apiFetch<TransactionWithNames>(`/transactions/${id}`, {
       method: "PUT",
       body: useForm ? toFormData(input, files) : JSON.stringify(input),
+    });
+    return response.data;
+  },
+
+  async transfer(input: TransferTransactionInput): Promise<TransferTransactionsResult> {
+    const response = await apiFetch<TransferTransactionsResult>("/transactions/transfer", {
+      method: "POST",
+      body: JSON.stringify(input),
     });
     return response.data;
   },

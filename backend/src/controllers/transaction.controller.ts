@@ -9,6 +9,7 @@ import { transactionService } from "../services/transaction.service";
 import type {
   CreateTransactionInput,
   ListTransactionsQuery,
+  TransferTransactionInput,
   UpdateTransactionInput,
 } from "../validators/transaction.validator";
 import type { AttachmentFile } from "../services/attachment.service";
@@ -51,6 +52,12 @@ export const transactionController = {
     const input = res.locals.body as CreateTransactionInput;
     const transaction = await transactionService.createTransaction(input, attachmentFiles(req));
     sendSuccess(res, transaction, 201);
+  },
+
+  async transfer(req: Request, res: Response) {
+    const input = res.locals.body as TransferTransactionInput;
+    const result = await transactionService.createTransfer(input);
+    sendSuccess(res, result, 201);
   },
 
   async update(req: Request, res: Response) {

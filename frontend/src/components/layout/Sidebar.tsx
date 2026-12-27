@@ -106,7 +106,7 @@ function SidebarContent({
           <div className="mb-3 flex items-start gap-2 rounded-xl bg-gradient-to-br from-blush to-light-pink p-3">
             <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
             <p className="text-[11px] leading-relaxed text-mauve">
-              Semua angka dihitung langsung dari transaksi Anda.
+              Saldo utama diperbarui otomatis dari setiap transaksi Anda.
             </p>
           </div>
         )}

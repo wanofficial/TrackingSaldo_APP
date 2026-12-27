@@ -11,7 +11,11 @@ export interface TransactionAttachment {
 export interface TransactionRecord {
   id: string;
   projectId: string;
+  saldoId: string;
+  saldoCode: string;
+  saldoName: string;
   catalogId: string | null;
+  transferGroupId: string | null;
   type: FlowType;
   transactionDate: string;
   amount: string;
@@ -21,6 +25,11 @@ export interface TransactionRecord {
   attachments: TransactionAttachment[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface TransferTransactionsResult {
+  expense: TransactionWithNames;
+  income: TransactionWithNames;
 }
 
 export interface TransactionWithNames extends TransactionRecord {
